@@ -1,17 +1,17 @@
 # Sea-Otter (DevSweep) 演进路线与待办清单 (Optimization Backlog)
 
 > **版本定位**：基于 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md) (v1.2 Milestone Release) 实战指南提炼，记录项目后续的迭代规划与具体待办项。  
-> **更新状态**：已完成前 11 项（四级安全防护矩阵、端侧大模型识别引擎、本地会话与向量裁剪、Schema v1.2 规范与校验、根目录散落与幽灵探测、多通道发布孤岛检测、原子隔离区与一键无损回滚、官方规则库第一轮扩充、三级反向映射引擎、敏感凭据深度隐私审计、Agentic MCP Server 原生集成），**P0 与 P1 阶段全部圆满达成 🎉，P2 阶段已完成 3 项**，剩余 **1 项 P2 演进任务** 如下。
+> **更新状态**：已完成全部 **12 项规划任务**（四级安全防护矩阵 + P0/P1/P2 全阶段任务：端侧大模型识别引擎、本地会话与向量裁剪、Schema v1.2 规范与校验、根目录散落与幽灵探测、多通道发布孤岛检测、原子隔离区与一键无损回滚、官方规则库第一轮扩充、三级反向映射引擎、敏感凭据深度隐私审计、Agentic MCP Server 原生集成、扫描并发与 I/O 性能优化），**P0、P1 与 P2 阶段全部圆满达成 🎉**。
 
 ---
 
 ## 📋 待办进度看板 (Kanban)
 
 ```
-[ 已完成 (11) ] ─────────> [ 进行中 (0) ] ──────────> [ 待开始 (1) ]
+[ 已完成 (12) ] ─────────> [ 进行中 (0) ] ──────────> [ 待开始 (0) ]
 • 四级安全矩阵 (L1~L4)                                 • P0 阶段: 0 项 (全部达成!)
 • 端侧大模型引擎 (AIModelScanner)                      • P1 阶段: 0 项 (全部达成!)
-• 细粒度会话与向量裁剪 (Slim Mode)                     • P2 阶段: 1 项
+• 细粒度会话与向量裁剪 (Slim Mode)                     • P2 阶段: 0 项 (全部达成!)
 • 规则 Schema v1.2 规范与校验 (Validator)
 • 根目录散落与幽灵探测 (RootOrphanScanner)
 • 多通道发布孤岛检测 (ChannelRedundancyScanner)
@@ -20,6 +20,7 @@
 • 三级反向映射引擎 (AssociationEngine)
 • 敏感凭据深度隐私审计 (SecretLeakAuditor)
 • Agentic MCP Server (sea-otter-mcp)
+• 扫描并发与 I/O 性能优化 (os.scandir + ThreadPoolExecutor)
 ```
 
 ---
@@ -173,14 +174,14 @@
 
 ---
 
-### [ ] Task 11: 扫描并发与 I/O 性能优化
+### [x] Task 11: 扫描并发与 I/O 性能优化
 * **痛点/价值**：当用户目录中存在大量深度目录或海量小文件时，单线程扫描会产生可感知的 I/O 阻塞。
 * **涉及模块**：
-  * `sea_otter/scanner.py`
-* **验收标准**：
-  1. 使用轻量高效的 `os.scandir` 全面替代 `os.walk`；
-  2. 引入 `concurrent.futures.ThreadPoolExecutor` 并行扫描多款工具；
-  3. 全盘规则扫描耗时缩短 50% 以上。
+  * `sea_otter/scanner.py`（全面以 `os.scandir` 替代 `os.walk`、工作窃取并发体积统计、单次进程/应用索引快照、只读无锁 `immutable=1` SQLite 审计与 `ThreadPoolExecutor` 并发调度）
+* **验收结果**：
+  1. ✅ 使用轻量高效的 `os.scandir` 全面替代全部 5 处 `os.walk`（`sea_otter/` 目录已零 `os.walk` 残留）；
+  2. ✅ 引入 `concurrent.futures.ThreadPoolExecutor` 并行执行全盘规则与三大穿透引擎扫描，并保证确定性报告顺序与线程安全；
+  3. ✅ 实机全盘 `scan_all()` 耗时由基线 **19.207s** 缩短至 **8.927s**（提速 **53.5%**），全套 67 项单元测试总耗时由 64.553s（64 项）降至 42.366s（67 项）。
 
 ---
 

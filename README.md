@@ -113,7 +113,7 @@ sea-otter/
 │   ├── ui.py                    # 终端视觉与多维状态/风险/模型/幽灵/通道徽标
 │   └── cli.py                   # 命令行交互与子命令调度
 ├── tests/
-│   └── test_suite.py            # 自动化单元测试套件 (64 项全覆盖)
+│   └── test_suite.py            # 自动化单元测试套件 (67 项全覆盖)
 ├── pyproject.toml
 ├── setup.py
 ├── .gitignore
@@ -297,11 +297,11 @@ sea-otter about
   - [x] **多通道发布孤岛检测 (`ChannelRedundancyScanner`)**：Edge / Chrome / VS Code 90 天活跃度交叉仲裁
   - [x] **原子隔离归档与一键无损回滚系统 (`sea-otter rollback`)**：`manifest.json` 完整元数据清单
   - [x] **官方规则库第一轮扩充**：新增并完善 Chrome / Edge / 微信开发者工具 / 飞书 & Steam / VS Code（共 19 款规则）
-- [ ] **Phase 3 & P2: 生态扩展、反向推导与 Agentic 交付**
+- [x] **Phase 3 & P2: 生态扩展、反向推导与 Agentic 交付**
   - [x] 应用名与存储路径脱节的三级反向映射引擎 (`Association Engine`)
   - [x] 敏感凭据与 API Key 深度隐私审计 (`Secret Leak Warning`)
   - [x] Antigravity / Claude Code 原生 MCP Server (`sea-otter-mcp`) 集成
-  - [ ] `os.scandir` + `ThreadPoolExecutor` 并发 I/O 性能优化
+  - [x] `os.scandir` + `ThreadPoolExecutor` 并发 I/O 性能优化
 
 ---
 

@@ -110,7 +110,7 @@ sea-otter/
 │   ├── ui.py                    # Terminal formatting & badges
 │   └── cli.py                   # CLI dispatcher & interactive console
 ├── tests/
-│   └── test_suite.py            # Automated unit test suite (64 tests)
+│   └── test_suite.py            # Automated unit test suite (67 tests)
 ├── pyproject.toml               # PEP 517 / 621 package metadata
 ├── README.md                    # Chinese Documentation
 └── README_EN.md                 # English Documentation
@@ -281,11 +281,11 @@ Exposed tools: `sea_otter_scan`, `sea_otter_clean`, `sea_otter_rollback`.
   - [x] **Multi-Channel Redundancy Arbiter (`ChannelRedundancyScanner`)**: 90-day Stable vs Canary/Dev/Beta cross-check
   - [x] **Atomic Quarantine & Lossless Rollback (`sea-otter rollback`)**: `manifest.json` archival & restoration
   - [x] **Official Rules Expansion Round 1**: Chrome, Edge, WeChat DevTools, Lark/Steam, VS Code (19 rules total)
-- [ ] **Phase 3 & P2: Ecosystem Expansion & Agentic Integration**
+- [x] **Phase 3 & P2: Ecosystem Expansion & Agentic Integration**
   - [x] Three-tier reverse Association Engine for decoupled app/folder names
   - [x] Deep Secret Leak Warning for plaintext OAuth tokens and API keys
   - [x] Native Antigravity / Claude Code MCP Server (`sea-otter-mcp`)
-  - [ ] Concurrent I/O scanning optimization (`os.scandir` + `ThreadPoolExecutor`)
+  - [x] Concurrent I/O scanning optimization (`os.scandir` + `ThreadPoolExecutor`)
 
 ---
 

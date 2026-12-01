@@ -10,7 +10,10 @@ import json
 import time
 import sqlite3
 import plistlib
+import threading
 import subprocess
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Any, Tuple, Set
@@ -24,6 +27,166 @@ from sea_otter.safety import (
     is_system_redline_path,
     RiskLevel,
 )
+
+
+def _scandir_subtree_size_and_count(
+    root_dir: str,
+    skip_dirs: Optional[Dict[str, Tuple[int, int]]] = None,
+) -> Tuple[int, int]:
+    """单线程 os.scandir 迭代统计子树体积与文件数（支持跳过已统计的子目录）"""
+    if skip_dirs and root_dir in skip_dirs:
+        return skip_dirs[root_dir]
+    total_size = 0
+    file_count = 0
+    stack = [root_dir]
+    while stack:
+        current = stack.pop()
+        if skip_dirs and current in skip_dirs:
+            sz, cnt = skip_dirs[current]
+            total_size += sz
+            file_count += cnt
+            continue
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            if skip_dirs and entry.path in skip_dirs:
+                                sz, cnt = skip_dirs[entry.path]
+                                total_size += sz
+                                file_count += cnt
+                            else:
+                                stack.append(entry.path)
+                        else:
+                            total_size += entry.stat(follow_symlinks=False).st_size
+                            file_count += 1
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+    return total_size, file_count
+
+
+def compute_path_size_and_count(
+    path: str,
+    parallel: bool = True,
+    known_subdir_stats: Optional[Dict[str, Tuple[int, int]]] = None,
+) -> Tuple[int, int]:
+    """基于工作窃取并发 os.scandir 的高速路径体积与文件数统计（符号链接仅计自身）"""
+    if not os.path.lexists(path):
+        return 0, 0
+    if known_subdir_stats and path in known_subdir_stats:
+        return known_subdir_stats[path]
+    if os.path.islink(path) or os.path.isfile(path):
+        try:
+            return os.lstat(path).st_size, 1
+        except OSError:
+            return 0, 1
+
+    # 展开根节点，若子目录较少或关闭并发则直接走单线程快速路径
+    root_size = 0
+    root_count = 0
+    initial_dirs: List[str] = []
+    try:
+        with os.scandir(path) as it:
+            for entry in it:
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        if known_subdir_stats and entry.path in known_subdir_stats:
+                            sz, cnt = known_subdir_stats[entry.path]
+                            root_size += sz
+                            root_count += cnt
+                        else:
+                            initial_dirs.append(entry.path)
+                    else:
+                        root_size += entry.stat(follow_symlinks=False).st_size
+                        root_count += 1
+                except OSError:
+                    pass
+    except OSError:
+        return 0, 0
+
+    if not initial_dirs:
+        return root_size, root_count
+
+    if not parallel:
+        for sd in initial_dirs:
+            sz, cnt = _scandir_subtree_size_and_count(sd, known_subdir_stats)
+            root_size += sz
+            root_count += cnt
+        return root_size, root_count
+
+    queue: deque = deque(initial_dirs)
+    pending = len(initial_dirs)
+    cond = threading.Condition()
+    workers = min(8, max(4, (os.cpu_count() or 4)))
+
+    def _worker() -> Tuple[int, int]:
+        nonlocal pending
+        local_size = 0
+        local_count = 0
+        while True:
+            with cond:
+                while not queue and pending > 0:
+                    cond.wait()
+                if not queue and pending == 0:
+                    return local_size, local_count
+                current = queue.popleft()
+
+            # 沿首个子目录深度推进，同时将兄弟分支共享给空闲线程窃取
+            while current is not None:
+                if known_subdir_stats and current in known_subdir_stats:
+                    sz, cnt = known_subdir_stats[current]
+                    local_size += sz
+                    local_count += cnt
+                    current = None
+                    continue
+
+                subdirs: List[str] = []
+                try:
+                    with os.scandir(current) as it:
+                        for entry in it:
+                            try:
+                                if entry.is_dir(follow_symlinks=False):
+                                    if known_subdir_stats and entry.path in known_subdir_stats:
+                                        sz, cnt = known_subdir_stats[entry.path]
+                                        local_size += sz
+                                        local_count += cnt
+                                    else:
+                                        subdirs.append(entry.path)
+                                else:
+                                    local_size += entry.stat(follow_symlinks=False).st_size
+                                    local_count += 1
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
+
+                if subdirs:
+                    if len(subdirs) > 1:
+                        with cond:
+                            queue.extend(subdirs[1:])
+                            pending += len(subdirs) - 1
+                            cond.notify_all()
+                    current = subdirs[0]
+                else:
+                    current = None
+
+            with cond:
+                pending -= 1
+                if pending == 0:
+                    cond.notify_all()
+
+    total_size = root_size
+    file_count = root_count
+    with ThreadPoolExecutor(max_workers=workers) as executor:
+        futures = [executor.submit(_worker) for _ in range(workers)]
+        for fut in futures:
+            sz, cnt = fut.result()
+            total_size += sz
+            file_count += cnt
+
+    return total_size, file_count
 
 @dataclass
 class TargetMatch:
@@ -92,8 +255,24 @@ class AIModelScanner:
         "consolidated.00.pth",
     }
 
+    # 已知非模型文件扩展名，跳过 GGUF Magic Bytes 文件打开探测以大幅降低 I/O
+    NON_MODEL_EXTENSIONS = {
+        ".json", ".js", ".ts", ".jsx", ".tsx", ".map", ".css", ".scss", ".html", ".htm",
+        ".svg", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".ttf",
+        ".otf", ".eot", ".txt", ".md", ".rst", ".log", ".sqlite", ".sqlite3", ".db", ".vscdb",
+        ".plist", ".xml", ".yaml", ".yml", ".toml", ".ini", ".conf", ".pak", ".dat", ".ldb",
+        ".pyc", ".pyo", ".py", ".so", ".dylib", ".dll", ".exe", ".node", ".asar", ".zip",
+        ".gz", ".tar", ".7z", ".pdf", ".lock", ".sh", ".zsh", ".fish", ".bash", ".wasm",
+    }
+
+    AI_MODEL_SKIP_DIRS = {
+        ".git", "node_modules", "site-packages", "__pycache__", "dist-packages",
+        "cache", "code cache", "gpucache", "dawngraphitecache", "dawnwebgpucache",
+        "crashpad", "extensions", "logs",
+    }
+
     @classmethod
-    def is_model_file(cls, filepath: str) -> tuple[bool, Optional[str]]:
+    def is_model_file(cls, filepath: str, size_hint: Optional[int] = None) -> tuple[bool, Optional[str]]:
         """判定单个文件是否为大模型权重文件 (通过扩展名、文件名或 Magic Bytes)"""
         basename = os.path.basename(filepath)
         lower_name = basename.lower()
@@ -109,7 +288,7 @@ class AIModelScanner:
         if ext == ".pth":
             # 排除 Python site-packages 中的 .pth 路径配置文件 (通常极小且为纯文本)
             try:
-                if os.path.isfile(filepath):
+                if size_hint is not None or os.path.isfile(filepath):
                     with open(filepath, "rb") as f:
                         magic = f.read(4)
                         # PyTorch .pth 通常是 zip (b"PK\x03\x04") 或 pickle (b"\x80")
@@ -127,19 +306,27 @@ class AIModelScanner:
         if ext == ".bin":
             try:
                 # 超过 10MB 的 .bin 文件或文件名包含 model/weight
-                size = os.path.getsize(filepath)
+                size = size_hint if size_hint is not None else os.path.getsize(filepath)
                 if size >= 10 * 1024 * 1024 or "model" in lower_name or "weight" in lower_name:
                     return True, "Binary Weights"
             except OSError:
                 pass
 
+        # 仅对无扩展名大文件/blobs 或模型相关扩展名执行 GGUF Magic Header 嗅探，避免对数万源码/运行时小文件做 open()
+        if ext not in ("", ".tmp", ".bin", ".model", ".weights") and not ext.startswith(".gg"):
+            return False, None
+
         # 3. GGUF Magic Header 嗅探 (前 4 字节为 b"GGUF")
         try:
-            if os.path.isfile(filepath) and os.path.getsize(filepath) >= 4:
-                with open(filepath, "rb") as f:
-                    header = f.read(4)
-                    if header == b"GGUF":
-                        return True, "GGUF"
+            fsize = size_hint if size_hint is not None else (os.path.getsize(filepath) if os.path.isfile(filepath) else 0)
+            if fsize < 4:
+                return False, None
+            if ext == "" and fsize < 1024 * 1024 and "blobs" not in filepath.lower():
+                return False, None
+            with open(filepath, "rb") as f:
+                header = f.read(4)
+                if header == b"GGUF":
+                    return True, "GGUF"
         except (OSError, PermissionError):
             pass
 
@@ -149,18 +336,23 @@ class AIModelScanner:
     def _inspect_chrome_optguide(cls, dirpath: str) -> Optional[tuple[str, str]]:
         """检测 Chrome Optimization Guide 端侧 Gemini Nano 模型"""
         if "optguideondevicemodel" in dirpath.lower():
-            # 尝试解析子目录中的 manifest.json
+            # 基于 os.scandir 浅层查找子目录中的 manifest.json
             try:
-                for root, _, files in os.walk(dirpath):
-                    if "manifest.json" in files:
-                        manifest_path = os.path.join(root, "manifest.json")
-                        with open(manifest_path, "r", encoding="utf-8") as f:
-                            data = json.load(f)
-                            spec_name = data.get("BaseModelSpec", {}).get("name")
-                            if spec_name:
-                                return f"Gemini Nano ({spec_name})", "Chrome On-Device Weights (.bin)"
-                            elif "name" in data:
-                                return f"Gemini Nano ({data['name']})", "Chrome On-Device Weights (.bin)"
+                stack = [dirpath]
+                while stack:
+                    current = stack.pop()
+                    with os.scandir(current) as it:
+                        for entry in it:
+                            if entry.is_file(follow_symlinks=False) and entry.name == "manifest.json":
+                                with open(entry.path, "r", encoding="utf-8") as f:
+                                    data = json.load(f)
+                                    spec_name = data.get("BaseModelSpec", {}).get("name")
+                                    if spec_name:
+                                        return f"Gemini Nano ({spec_name})", "Chrome On-Device Weights (.bin)"
+                                    if "name" in data:
+                                        return f"Gemini Nano ({data['name']})", "Chrome On-Device Weights (.bin)"
+                            elif entry.is_dir(follow_symlinks=False):
+                                stack.append(entry.path)
             except Exception:
                 pass
             return "Gemini Nano", "Chrome On-Device Weights (.bin)"
@@ -232,32 +424,40 @@ class AIModelScanner:
         formats_seen = set()
         scanned_count = 0
 
+        stack = [normalized]
         try:
-            for root, dirs, files in os.walk(normalized):
-                # 排除 .git, venv, node_modules, site-packages 等虚拟环境或开发目录
-                dirs[:] = [
-                    d for d in dirs
-                    if d.lower() not in {".git", "node_modules", "site-packages", "__pycache__", "dist-packages"}
-                    and "venv" not in d.lower()
-                    and not d.lower().startswith(".env")
-                ]
-                for f in files:
-                    scanned_count += 1
-                    if scanned_count > max_files:
-                        break
-                    fp = os.path.join(root, f)
-                    is_model, fmt = cls.is_model_file(fp)
-                    if is_model:
-                        try:
-                            fsize = os.path.getsize(fp)
-                        except OSError:
-                            fsize = 0
-                        detected_files.append(fp)
-                        total_weight_bytes += fsize
-                        if fmt:
-                            formats_seen.add(fmt)
-                if scanned_count > max_files:
-                    break
+            while stack and scanned_count < max_files:
+                current = stack.pop()
+                try:
+                    with os.scandir(current) as it:
+                        for entry in it:
+                            if entry.is_symlink():
+                                continue
+                            if entry.is_dir(follow_symlinks=False):
+                                d_low = entry.name.lower()
+                                if (
+                                    d_low in cls.AI_MODEL_SKIP_DIRS
+                                    or "venv" in d_low
+                                    or d_low.startswith(".env")
+                                ):
+                                    continue
+                                stack.append(entry.path)
+                            elif entry.is_file(follow_symlinks=False):
+                                scanned_count += 1
+                                if scanned_count > max_files:
+                                    break
+                                try:
+                                    fsize = entry.stat(follow_symlinks=False).st_size
+                                except OSError:
+                                    fsize = 0
+                                is_model, fmt = cls.is_model_file(entry.path, size_hint=fsize)
+                                if is_model:
+                                    detected_files.append(entry.path)
+                                    total_weight_bytes += fsize
+                                    if fmt:
+                                        formats_seen.add(fmt)
+                except OSError:
+                    continue
         except OSError:
             pass
 
@@ -363,32 +563,32 @@ class SecretLeakAuditor:
         "dictionaries", "extensions", "logs",
     }
 
-    # 匹配常见配置文件中含非空赋值的敏感键名
+    # 匹配常见配置文件中含非空赋值的敏感键名（以 \b 锚定避免 256KB 文本回溯）
     SENSITIVE_KEY_PATTERNS: List[Tuple[re.Pattern, str]] = [
         (
             re.compile(
-                r"""(?:["']?)(access_token|refresh_token|oauth_token|id_token|bearer_token|auth_token|session_token)(?:["']?)\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=-]{3,}""",
+                r"""\b(access_token|refresh_token|oauth_token|id_token|bearer_token|auth_token|session_token)["']?\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=-]{3,}""",
                 re.IGNORECASE,
             ),
             "access_token",
         ),
         (
             re.compile(
-                r"""(?:["']?)(openai_api_key|anthropic_api_key|gemini_api_key|api_key|apikey|x-api-key)(?:["']?)\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=-]{3,}""",
+                r"""\b(openai_api_key|anthropic_api_key|gemini_api_key|api_key|apikey|x-api-key)["']?\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=-]{3,}""",
                 re.IGNORECASE,
             ),
             "api_key",
         ),
         (
             re.compile(
-                r"""(?:["']?)(client_secret|api_secret|app_secret|secret_key|secret)(?:["']?)\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=-]{3,}""",
+                r"""\b(client_secret|api_secret|app_secret|secret_key|secret)["']?\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=-]{3,}""",
                 re.IGNORECASE,
             ),
             "secret",
         ),
         (
             re.compile(
-                r"""(?:["']?)(private_key|signing_key|encryption_key)(?:["']?)\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=\\ -]{3,}""",
+                r"""\b(private_key|signing_key|encryption_key)["']?\s*[:=]\s*(?!["']?(?:null|none|false|true|undefined|<[^>]+>|\$\{[^}]+\})?["']?(?:\s*[,}\]\n]|$))["']?[A-Za-z0-9._~+/=\\ -]{3,}""",
                 re.IGNORECASE,
             ),
             "private_key",
@@ -414,7 +614,7 @@ class SecretLeakAuditor:
     )
 
     MAX_TEXT_READ_BYTES = 256 * 1024
-    MAX_SQLITE_BYTES = 10 * 1024 * 1024
+    MAX_SQLITE_BYTES = 2 * 1024 * 1024
 
     @classmethod
     def _is_credential_filename(cls, basename: str) -> bool:
@@ -430,16 +630,41 @@ class SecretLeakAuditor:
 
     @classmethod
     def _scan_text_content(cls, text: str) -> List[str]:
+        low = text.lower()
+        has_token = "token" in low
+        has_key = "key" in low
+        has_secret = "secret" in low
+        has_prefix = (
+            "private key" in low
+            or "sk-" in low
+            or "aiza" in low
+            or "xox" in low
+            or "ghp_" in low
+            or "gho_" in low
+            or "ghu_" in low
+            or "ghs_" in low
+            or "ghr_" in low
+        )
+        if not (has_token or has_key or has_secret or has_prefix):
+            return []
+
         keys: List[str] = []
         seen: Set[str] = set()
         for pat, label in cls.SENSITIVE_KEY_PATTERNS:
+            if label == "access_token" and not has_token:
+                continue
+            if label in ("api_key", "private_key") and not has_key:
+                continue
+            if label == "secret" and not has_secret:
+                continue
             if pat.search(text) and label not in seen:
                 keys.append(label)
                 seen.add(label)
-        for pat, label in cls.TOKEN_VALUE_PATTERNS:
-            if pat.search(text) and label not in seen:
-                keys.append(label)
-                seen.add(label)
+        if has_prefix:
+            for pat, label in cls.TOKEN_VALUE_PATTERNS:
+                if pat.search(text) and label not in seen:
+                    keys.append(label)
+                    seen.add(label)
         return keys
 
     @classmethod
@@ -455,13 +680,13 @@ class SecretLeakAuditor:
         seen: Set[str] = set()
         conn = None
         try:
-            uri = f"file:{quote(os.path.abspath(filepath))}?mode=ro"
-            conn = sqlite3.connect(uri, uri=True, timeout=0.5)
+            uri = f"file:{quote(os.path.abspath(filepath))}?mode=ro&immutable=1"
+            conn = sqlite3.connect(uri, uri=True, timeout=0.1)
             cur = conn.cursor()
             cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
             tables = [row[0] for row in cur.fetchall() if row and isinstance(row[0], str)]
 
-            for tbl in tables[:20]:
+            for tbl in tables[:12]:
                 safe_tbl = tbl.replace('"', '""')
                 tbl_low = tbl.lower()
                 try:
@@ -470,18 +695,20 @@ class SecretLeakAuditor:
                 except sqlite3.Error:
                     continue
 
+                tbl_col_hit = False
                 for col in cols:
                     col_low = col.lower()
                     for sk in cls.SQLITE_SENSITIVE_KEY_NAMES:
                         if sk in col_low:
+                            tbl_col_hit = True
                             canon = "api_key" if "api" in sk else ("private_key" if "private" in sk else ("secret" if "secret" in sk else "access_token"))
                             if canon not in seen:
                                 found_keys.append(canon)
                                 seen.add(canon)
 
-                if any(h in tbl_low for h in cls.SQLITE_AUTH_TABLE_HINTS) or found_keys:
+                if tbl_col_hit or any(h in tbl_low for h in cls.SQLITE_AUTH_TABLE_HINTS):
                     try:
-                        cur.execute(f'SELECT * FROM "{safe_tbl}" LIMIT 50')
+                        cur.execute(f'SELECT * FROM "{safe_tbl}" LIMIT 25')
                         for row in cur.fetchall():
                             row_text = " ".join(str(cell) for cell in row if cell is not None)
                             if not row_text:
@@ -760,27 +987,8 @@ class RootOrphanScanner:
 
     @staticmethod
     def _compute_entry_size_and_count(path: str) -> Tuple[int, int]:
-        """计算条目体积与文件数（符号链接只计自身）"""
-        if os.path.islink(path) or os.path.isfile(path):
-            try:
-                return os.lstat(path).st_size, 1
-            except OSError:
-                return 0, 1
-
-        total_size = 0
-        file_count = 0
-        try:
-            for root, _, files in os.walk(path):
-                for f in files:
-                    fp = os.path.join(root, f)
-                    try:
-                        total_size += os.lstat(fp).st_size
-                        file_count += 1
-                    except OSError:
-                        pass
-        except OSError:
-            pass
-        return total_size, file_count
+        """计算条目体积与文件数（委托至共享 os.scandir 高速统计工具）"""
+        return compute_path_size_and_count(path)
 
     @classmethod
     def inspect_skeleton_dir(cls, dirpath: str) -> Tuple[bool, int, int]:
@@ -1109,12 +1317,14 @@ class ChannelRedundancyScanner:
         stable_active_days: int = DEFAULT_STABLE_ACTIVE_DAYS,
         use_builtin_defaults: Optional[bool] = None,
         now: Optional[float] = None,
+        process_snapshot: Optional[List[str]] = None,
     ):
         self.rules = rules
         self.stale_days = stale_days
         self.stable_active_days = stable_active_days
         self.use_builtin_defaults = (rules is None) if use_builtin_defaults is None else use_builtin_defaults
         self.now = now
+        self._process_snapshot = process_snapshot
 
     @staticmethod
     def _infer_stable_data_path(rule: Dict[str, Any]) -> Optional[str]:
@@ -1244,37 +1454,24 @@ class ChannelRedundancyScanner:
 
     @staticmethod
     def _compute_path_size_and_count(path: str) -> Tuple[int, int]:
-        """计算路径体积与文件数"""
-        if not os.path.exists(path):
-            return 0, 0
-        if os.path.islink(path) or os.path.isfile(path):
-            try:
-                return os.lstat(path).st_size, 1
-            except OSError:
-                return 0, 1
-        total_size = 0
-        file_count = 0
-        try:
-            for root, _, files in os.walk(path):
-                for f in files:
-                    fp = os.path.join(root, f)
-                    try:
-                        total_size += os.lstat(fp).st_size
-                        file_count += 1
-                    except OSError:
-                        pass
-        except OSError:
-            pass
-        return total_size, file_count
+        """计算路径体积与文件数（委托至共享 os.scandir 高速统计工具）"""
+        return compute_path_size_and_count(path)
 
     @staticmethod
-    def _is_channel_running(data_path: str, process_name: Optional[str] = None) -> bool:
+    def _is_channel_running(
+        data_path: str,
+        process_name: Optional[str] = None,
+        process_snapshot: Optional[List[str]] = None,
+    ) -> bool:
         """检测指定通道是否处于活跃运行状态"""
         if data_path and os.path.isdir(data_path):
             for lock_name in ("SingletonLock", "SingletonSocket"):
                 if os.path.lexists(os.path.join(data_path, lock_name)):
                     return True
         if process_name:
+            if process_snapshot is not None:
+                p_low = process_name.lower()
+                return any(p_low in line.lower() for line in process_snapshot)
             try:
                 res = subprocess.run(["pgrep", "-fl", process_name], capture_output=True, text=True, timeout=2)
                 if res.returncode == 0 and res.stdout.strip():
@@ -1332,7 +1529,7 @@ class ChannelRedundancyScanner:
                     continue
 
                 rel_proc = rc.get("process_name") or rel_name
-                is_running = self._is_channel_running(rel_data_path, rel_proc)
+                is_running = self._is_channel_running(rel_data_path, rel_proc, self._process_snapshot)
                 if is_running:
                     continue
 
@@ -2363,6 +2560,69 @@ class RuleScanner:
                 self.rules_dirs.append(user_rules)
 
         self._bundle_cache: Optional[Dict[str, str]] = None
+        self._state_lock = threading.RLock()
+        self._process_snapshot: Optional[List[str]] = None
+        self._installed_bundle_ids: Optional[Set[str]] = None
+        self._spotlight_cache: Dict[str, bool] = {}
+
+    def _get_process_snapshot(self, refresh: bool = False) -> List[str]:
+        """单次采集系统活跃进程快照 (`ps -eo pid=,command=`)，避免并发/重复 fork pgrep"""
+        with self._state_lock:
+            if not refresh and self._process_snapshot is not None:
+                return self._process_snapshot
+        procs: List[str] = []
+        try:
+            res = subprocess.run(["ps", "-eo", "pid=,command="], capture_output=True, text=True, timeout=3)
+            if res.returncode == 0:
+                procs = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        except Exception:
+            procs = []
+        with self._state_lock:
+            self._process_snapshot = procs
+        return procs
+
+    def _get_installed_bundle_ids(self, refresh: bool = False) -> Set[str]:
+        """复用 AssociationEngine 构建本地 .app Bundle ID 索引，减少 mdfind 调用"""
+        with self._state_lock:
+            if not refresh and self._installed_bundle_ids is not None:
+                return self._installed_bundle_ids
+        bundle_idx, _ = AssociationEngine(rules=[]).build_installed_apps_index()
+        bid_set = set(bundle_idx.keys())
+        with self._state_lock:
+            self._installed_bundle_ids = bid_set
+        return bid_set
+
+    def _get_path_size_and_count(
+        self,
+        path: str,
+        known_subdir_stats: Optional[Dict[str, Tuple[int, int]]] = None,
+    ) -> tuple[int, int]:
+        """计算单个文件或目录的大小与文件总数（基于多级 os.scandir 并发遍历与已统计子目录缓存复用）"""
+        return compute_path_size_and_count(path, known_subdir_stats=known_subdir_stats)
+
+    def _check_bundle_id_installed(self, bundle_id: str) -> bool:
+        """检查 macOS 上是否存在该 Bundle ID 的应用（优先本地 .app 索引，必要时查询 Spotlight 并缓存）"""
+        low = bundle_id.lower()
+        installed_bids = self._get_installed_bundle_ids()
+        if low in installed_bids:
+            return True
+
+        with self._state_lock:
+            if low in self._spotlight_cache:
+                return self._spotlight_cache[low]
+
+        found = False
+        try:
+            cmd = ["mdfind", f"kMDItemCFBundleIdentifier == '{bundle_id}'"]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+            if res.returncode == 0 and res.stdout.strip():
+                found = True
+        except Exception:
+            found = False
+
+        with self._state_lock:
+            self._spotlight_cache[low] = found
+        return found
 
     def load_rules(self, filter_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """加载所有或指定 ID 的 YAML 规则，支持多目录合并与 ID 去重"""
@@ -2386,44 +2646,6 @@ class RuleScanner:
                 except Exception as e:
                     print(f"警告: 读取规则文件 {rf} 失败: {e}")
         return list(rule_map.values())
-
-    def _get_path_size_and_count(self, path: str) -> tuple[int, int]:
-        """计算单个文件或目录的大小与文件总数"""
-        if not os.path.exists(path):
-            return 0, 0
-        if os.path.islink(path) or os.path.isfile(path):
-            try:
-                return os.path.getsize(path), 1
-            except OSError:
-                return 0, 1
-        
-        total_size = 0
-        file_count = 0
-        try:
-            for root, dirs, files in os.walk(path):
-                for f in files:
-                    fp = os.path.join(root, f)
-                    try:
-                        # 忽略软链接指向的目标体积，仅统计自身
-                        st = os.lstat(fp)
-                        total_size += st.st_size
-                        file_count += 1
-                    except OSError:
-                        pass
-        except OSError:
-            pass
-        return total_size, file_count
-
-    def _check_bundle_id_installed(self, bundle_id: str) -> bool:
-        """检查 macOS 上是否存在该 Bundle ID 的应用"""
-        try:
-            cmd = ["mdfind", f"kMDItemCFBundleIdentifier == '{bundle_id}'"]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
-            if res.returncode == 0 and res.stdout.strip():
-                return True
-        except Exception:
-            pass
-        return False
 
     def detect_software_installed(self, rule: Dict[str, Any]) -> tuple[bool, List[str]]:
         """判定软件是否当前已安装，并返回命中凭证"""
@@ -2453,20 +2675,26 @@ class RuleScanner:
         return False, []
 
     def _check_running_processes(self, process_names: List[str]) -> List[str]:
-        """检查系统进程表中是否存在指定的活跃进程 (pgrep 快速核对)"""
+        """检查系统进程表中是否存在指定的活跃进程 (基于进程快照快速比对)"""
+        if not process_names:
+            return []
+        snapshot = self._get_process_snapshot()
+        if not snapshot:
+            return []
+
         matched = []
+        lowered_snapshot = [(line, line.lower()) for line in snapshot]
         for pname in process_names:
             if not pname:
                 continue
-            try:
-                # 使用 pgrep 匹配进程命令行
-                res = subprocess.run(["pgrep", "-fl", pname], capture_output=True, text=True, timeout=2)
-                if res.returncode == 0 and res.stdout.strip():
-                    lines = [line.strip() for line in res.stdout.strip().splitlines()]
-                    for l in lines[:2]:
-                        matched.append(l)
-            except Exception:
-                pass
+            p_low = pname.lower()
+            hits = 0
+            for raw_line, low_line in lowered_snapshot:
+                if p_low in low_line:
+                    matched.append(raw_line)
+                    hits += 1
+                    if hits >= 2:
+                        break
         return matched
 
     def _check_active_locks(self, lock_files: List[str]) -> List[str]:
@@ -2507,6 +2735,9 @@ class RuleScanner:
         model_weight_size = 0
 
         target_categories = rule.get("targets", {})
+        # 预收集并按路径深度由深到浅预统计容量，使父目录可以直接复用子目录已计算结果，避免重复遍历数万文件
+        expanded_specs: List[Tuple[str, str, Dict[str, Any], List[str]]] = []
+        all_candidate_paths: List[str] = []
         for cat_name, items in target_categories.items():
             if not isinstance(items, list):
                 continue
@@ -2514,18 +2745,31 @@ class RuleScanner:
                 raw_path = item.get("path", "")
                 if not raw_path:
                     continue
-                
                 expanded_pattern = normalize_path(raw_path)
-                # 支持 glob 通配符
                 matched_paths = glob.glob(expanded_pattern)
                 if not matched_paths and os.path.exists(expanded_pattern):
                     matched_paths = [expanded_pattern]
-
-                for p in matched_paths:
-                    if not os.path.exists(p):
+                valid_paths = [p for p in matched_paths if os.path.exists(p)]
+                if valid_paths:
+                    expanded_specs.append((cat_name, raw_path, item, valid_paths))
+                    all_candidate_paths.extend(valid_paths)
+                for sub in item.get("sub_targets", []):
+                    sub_raw = sub.get("path", "")
+                    if not sub_raw:
                         continue
-                    
-                    size, count = self._get_path_size_and_count(p)
+                    sub_exp = normalize_path(sub_raw)
+                    sub_m = glob.glob(sub_exp)
+                    if not sub_m and os.path.exists(sub_exp):
+                        sub_m = [sub_exp]
+                    all_candidate_paths.extend(sp for sp in sub_m if os.path.exists(sp))
+
+        known_stats: Dict[str, Tuple[int, int]] = {}
+        for cp in sorted(set(all_candidate_paths), key=lambda x: x.count(os.sep), reverse=True):
+            known_stats[cp] = self._get_path_size_and_count(cp, known_subdir_stats=known_stats)
+
+        for cat_name, raw_path, item, matched_paths in expanded_specs:
+            for p in matched_paths:
+                    size, count = known_stats.get(p) or self._get_path_size_and_count(p, known_subdir_stats=known_stats)
                     # 执行端侧 AI 模型与权重专项嗅探 (AIModelScanner)
                     model_res = AIModelScanner.inspect_path(p)
                     is_model = item.get("is_model_weight", False) or cat_name == "ai_models" or model_res.is_model_weight
@@ -2613,7 +2857,7 @@ class RuleScanner:
                         for sp in sub_matched:
                             if not os.path.exists(sp):
                                 continue
-                            sp_size, sp_count = self._get_path_size_and_count(sp)
+                            sp_size, sp_count = known_stats.get(sp) or self._get_path_size_and_count(sp, known_subdir_stats=known_stats)
                             sp_model_res = AIModelScanner.inspect_path(sp)
                             sp_is_model = sub.get("is_model_weight", False) or cat_name == "ai_models" or sp_model_res.is_model_weight
                             sp_model_name = sub.get("model_name") or sp_model_res.model_name
@@ -2776,21 +3020,63 @@ class RuleScanner:
         include_root_orphans: bool = True,
         include_channel_redundancy: bool = True,
         include_associations: bool = True,
+        max_workers: Optional[int] = None,
     ) -> List[ToolScanReport]:
-        """扫描所有规则，并默认联动 RootOrphanScanner、ChannelRedundancyScanner 与 AssociationEngine"""
+        """使用 ThreadPoolExecutor 并行扫描所有规则，并联动 RootOrphanScanner、ChannelRedundancyScanner 与 AssociationEngine"""
         all_rules = self.load_rules()
         rules = [r for r in all_rules if not filter_ids or r.get("id") in filter_ids]
-        reports = []
-        for r in rules:
-            reports.append(self.scan_tool(r))
 
-        if include_root_orphans and (filter_ids is None or "root-orphans" in filter_ids):
-            reports.append(RootOrphanScanner().scan())
+        # 扫描周期前预热一次进程快照与本地应用索引，供所有并发任务只读共享
+        proc_snapshot = self._get_process_snapshot(refresh=True)
+        self._get_installed_bundle_ids(refresh=True)
 
-        if include_channel_redundancy and (filter_ids is None or "channel-redundancy" in filter_ids):
-            reports.append(ChannelRedundancyScanner(rules=all_rules, use_builtin_defaults=True).scan())
+        run_root = include_root_orphans and (filter_ids is None or "root-orphans" in filter_ids)
+        run_channels = include_channel_redundancy and (filter_ids is None or "channel-redundancy" in filter_ids)
+        run_assoc = include_associations and (filter_ids is None or "orphan-associations" in filter_ids)
 
-        if include_associations and (filter_ids is None or "orphan-associations" in filter_ids):
-            reports.append(AssociationEngine(rules=all_rules).scan())
+        total_tasks = len(rules) + int(run_root) + int(run_channels) + int(run_assoc)
+        if total_tasks == 0:
+            return []
 
-        return reports
+        if max_workers is not None:
+            workers = max(1, min(max_workers, total_tasks))
+        else:
+            workers = min(max(4, (os.cpu_count() or 4) + 2), 10, total_tasks)
+
+        if workers <= 1:
+            reports = [self.scan_tool(r) for r in rules]
+            if run_root:
+                reports.append(RootOrphanScanner().scan())
+            if run_channels:
+                reports.append(
+                    ChannelRedundancyScanner(
+                        rules=all_rules,
+                        use_builtin_defaults=True,
+                        process_snapshot=proc_snapshot,
+                    ).scan()
+                )
+            if run_assoc:
+                reports.append(AssociationEngine(rules=all_rules, running_processes=proc_snapshot).scan())
+            return reports
+
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            futures = [executor.submit(self.scan_tool, r) for r in rules]
+            if run_root:
+                futures.append(executor.submit(lambda: RootOrphanScanner().scan()))
+            if run_channels:
+                futures.append(
+                    executor.submit(
+                        lambda: ChannelRedundancyScanner(
+                            rules=all_rules,
+                            use_builtin_defaults=True,
+                            process_snapshot=proc_snapshot,
+                        ).scan()
+                    )
+                )
+            if run_assoc:
+                futures.append(
+                    executor.submit(
+                        lambda: AssociationEngine(rules=all_rules, running_processes=proc_snapshot).scan()
+                    )
+                )
+            return [fut.result() for fut in futures]

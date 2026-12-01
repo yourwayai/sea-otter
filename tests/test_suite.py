@@ -5,6 +5,7 @@ Sea-Otter Automated Test Suite
 
 import os
 import io
+import time
 import shutil
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ from sea_otter.scanner import (
     ChannelRedundancyScanner,
     AssociationEngine,
     SecretLeakAuditor,
+    compute_path_size_and_count,
 )
 from sea_otter.mcp_server import MCPStdioServer, SeaOtterMCPService
 from sea_otter.safety import validate_target_safety, contains_workspace_or_repo, normalize_path, RiskLevel
@@ -1738,6 +1740,125 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(len(out_lines), 2)
         self.assertEqual(out_lines[0]["result"]["serverInfo"]["name"], "sea-otter-mcp")
         self.assertEqual(len(out_lines[1]["result"]["tools"]), 3)
+
+
+class TestScannerPerformanceAndConcurrency(unittest.TestCase):
+    """测试 Task 11: os.scandir 替代 os.walk 与 ThreadPoolExecutor 并发扫描"""
+
+    def test_no_os_walk_and_scandir_size_accuracy(self):
+        # 1. 静态检查 scanner.py 已全面使用 os.scandir 替代 os.walk
+        scanner_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "sea_otter",
+            "scanner.py",
+        )
+        with open(scanner_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        self.assertNotIn("os.walk", src, "sea_otter/scanner.py 不应再残留 os.walk 调用")
+        self.assertIn("os.scandir", src)
+        self.assertIn("ThreadPoolExecutor", src)
+
+        # 2. 验证串行/并发 os.scandir 对多层级目录与软链接统计结果完全一致
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = os.path.join(tmp_dir, "tree")
+            for sub in ("a/deep", "b/deep", "c/deep", "d/deep"):
+                os.makedirs(os.path.join(root, sub))
+                with open(os.path.join(root, sub, "data.bin"), "wb") as f:
+                    f.write(b"1234567890")
+            # 软链接应仅计自身 lstat 大小，不应重复累加目标文件体积
+            outside = os.path.join(tmp_dir, "outside.bin")
+            with open(outside, "wb") as f:
+                f.write(b"Z" * 5000)
+            link_path = os.path.join(root, "link.bin")
+            os.symlink(outside, link_path)
+            expected_link_size = os.lstat(link_path).st_size
+
+            seq_sz, seq_cnt = compute_path_size_and_count(root, parallel=False)
+            par_sz, par_cnt = compute_path_size_and_count(root, parallel=True)
+            self.assertEqual((seq_sz, seq_cnt), (par_sz, par_cnt))
+            self.assertEqual(par_cnt, 5)
+            self.assertEqual(par_sz, 40 + expected_link_size)
+
+    def test_parallel_scan_all_preserves_order_and_accelerates(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rules_dir = os.path.join(tmp_dir, "rules")
+            os.makedirs(rules_dir)
+            tool_ids = [f"perf-tool-{i}" for i in range(6)]
+            for tid in tool_ids:
+                data_dir = os.path.join(tmp_dir, "data", tid)
+                os.makedirs(data_dir)
+                with open(os.path.join(data_dir, "payload.bin"), "wb") as f:
+                    f.write(b"x" * 128)
+                with open(os.path.join(rules_dir, f"{tid}.yaml"), "w", encoding="utf-8") as f:
+                    yaml.safe_dump({
+                        "id": tid,
+                        "name": f"Perf {tid}",
+                        "category": "desktop-agent",
+                        "vendor": "Test",
+                        "targets": {"caches": [{"path": data_dir, "description": "cache"}]},
+                    }, f)
+
+            scanner = RuleScanner(rules_dir=rules_dir)
+            orig_scan_tool = scanner.scan_tool
+
+            def delayed_scan(rule):
+                time.sleep(0.06)
+                return orig_scan_tool(rule)
+
+            scanner.scan_tool = delayed_scan
+
+            t0 = time.perf_counter()
+            seq_reports = scanner.scan_all(
+                include_root_orphans=False,
+                include_channel_redundancy=False,
+                include_associations=False,
+                max_workers=1,
+            )
+            seq_elapsed = time.perf_counter() - t0
+
+            t1 = time.perf_counter()
+            par_reports = scanner.scan_all(
+                include_root_orphans=False,
+                include_channel_redundancy=False,
+                include_associations=False,
+                max_workers=6,
+            )
+            par_elapsed = time.perf_counter() - t1
+
+            self.assertEqual([r.tool_id for r in seq_reports], tool_ids)
+            self.assertEqual([r.tool_id for r in par_reports], tool_ids)
+            self.assertLess(par_elapsed, seq_elapsed * 0.5, f"并发耗时 {par_elapsed:.3f}s 应显著低于串行耗时 {seq_elapsed:.3f}s")
+
+    def test_known_subdir_stats_dedup_consistency(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            parent = os.path.join(tmp_dir, "app_root")
+            child_a = os.path.join(parent, "tools")
+            child_b = os.path.join(parent, "logs")
+            os.makedirs(child_a)
+            os.makedirs(child_b)
+            with open(os.path.join(child_a, "runtime.bin"), "wb") as f:
+                f.write(b"a" * 1024)
+            with open(os.path.join(child_b, "app.log"), "wb") as f:
+                f.write(b"b" * 256)
+            with open(os.path.join(parent, "root.dat"), "wb") as f:
+                f.write(b"c" * 128)
+
+            rule = {
+                "id": "dedup-size-test",
+                "name": "Dedup Size Test",
+                "category": "desktop-agent",
+                "targets": {
+                    "binaries_and_scripts": [{"path": child_a, "description": "tools"}],
+                    "caches": [{"path": child_b, "description": "logs"}],
+                    "data_and_history": [{"path": parent, "description": "root"}],
+                },
+            }
+            report = RuleScanner().scan_tool(rule)
+            by_path = {t.resolved_path: t.size_bytes for t in report.targets}
+            self.assertEqual(by_path[child_a], 1024)
+            self.assertEqual(by_path[child_b], 256)
+            self.assertEqual(by_path[parent], 1408)
+            self.assertEqual(report.total_size_bytes, 1408)
 
 
 if __name__ == "__main__":
