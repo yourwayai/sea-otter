@@ -299,6 +299,23 @@
       text-decoration: none;
     }
 
+    /* 视觉 Banner */
+    .hero-banner {
+      max-width: 880px;
+      margin: 0 auto 32px;
+      border-radius: var(--radius-xl);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-hero);
+      background: var(--bg-surface);
+    }
+
+    .hero-banner img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+
     /* 宽幅 macOS Terminal 橱窗 */
     .terminal-wrap {
       max-width: 880px;
@@ -698,6 +715,14 @@
           <a class="btn btn-primary" href="#install">安装与快速上手</a>
           <a class="btn btn-secondary" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">访问 GitHub 仓库</a>
         </div>
+      </div>
+
+      <div class="hero-banner">
+        <img
+          src="assets/banner.jpg"
+          onerror="this.onerror=null;this.src='../assets/banner.jpg';"
+          alt="Sea-Otter AI 时代开发者环境体检师 Banner"
+        >
       </div>
 
       <div class="terminal-wrap">

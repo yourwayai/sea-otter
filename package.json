@@ -3,6 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "rm -rf dist && mkdir -p dist/assets && cp -R web/. dist/ && cp assets/logo.png dist/assets/logo.png"
+    "build": "rm -rf dist && mkdir -p dist/assets && cp -R web/. dist/ && cp assets/logo.png dist/assets/logo.png && cp assets/banner.jpg dist/assets/banner.jpg"
   }
 }
