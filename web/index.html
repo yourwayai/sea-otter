@@ -5,20 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Sea-Otter — 面向 AI 编程工具与 Agent CLI 的精细化清理与体检工具</title>
   <meta name="description" content="DevSweep Engine · 像海獭（Sea Otter）梳理皮毛一样，时刻保持开发者环境的整洁与安全。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
   <style>
     :root {
       color-scheme: light dark;
-      --bg-page: #f5f5f7;
+      --bg-page: #fbfbfd;
       --bg-surface: #ffffff;
-      --bg-subtle: #eceef2;
-      --bg-glass: rgba(245, 245, 247, 0.78);
+      --bg-subtle: #f2f3f5;
+      --bg-glass: rgba(251, 251, 253, 0.8);
       --text-primary: #1d1d1f;
       --text-secondary: #515154;
-      --border: rgba(0, 0, 0, 0.09);
+      --text-tertiary: #6e6e73;
+      --border: rgba(0, 0, 0, 0.08);
       --border-strong: rgba(0, 0, 0, 0.16);
       --accent: #0066cc;
-      --accent-hover: #0055ad;
-      --accent-tint: rgba(0, 102, 204, 0.1);
+      --accent-btn: #0071e3;
+      --accent-btn-hover: #005bb5;
+      --accent-tint: rgba(0, 113, 227, 0.08);
       --l1: #15803d;
       --l1-bg: rgba(21, 128, 61, 0.1);
       --l2: #92400e;
@@ -27,34 +32,36 @@
       --l3-bg: rgba(234, 88, 12, 0.11);
       --l4: #b91c1c;
       --l4-bg: rgba(220, 38, 38, 0.1);
-      --term-bg: #111318;
-      --term-bar: #1b1e26;
+      --term-bg: #111317;
+      --term-bar: #1a1d24;
       --term-text: #f3f4f6;
       --term-muted: #9ca3af;
       --term-green: #4ade80;
       --term-cyan: #38bdf8;
       --term-yellow: #fbbf24;
-      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.04);
-      --shadow-lg: 0 24px 48px rgba(0, 0, 0, 0.1);
-      --radius-lg: 20px;
+      --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.035);
+      --shadow-hero: 0 28px 60px rgba(0, 0, 0, 0.12);
+      --radius-xl: 22px;
+      --radius-lg: 18px;
       --radius-md: 12px;
-      --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-      --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      /* 中英混排优先系统字体：macOS 走 SF Pro / PingFang SC，跨平台平滑回退至 Inter / Noto Sans SC */
+      --font-sans: "SF Pro SC", "SF Pro Display", "SF Pro Text", "PingFang SC", "Inter", "Noto Sans SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
     }
 
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg-page: #0a0b0e;
-        --bg-surface: #15171c;
-        --bg-subtle: #1e2128;
-        --bg-glass: rgba(15, 17, 22, 0.78);
+        --bg-page: #000000;
+        --bg-surface: #141519;
+        --bg-subtle: #1d1f25;
+        --bg-glass: rgba(12, 13, 16, 0.8);
         --text-primary: #f5f5f7;
         --text-secondary: #a1a1a6;
+        --text-tertiary: #86868b;
         --border: rgba(255, 255, 255, 0.1);
-        --border-strong: rgba(255, 255, 255, 0.2);
+        --border-strong: rgba(255, 255, 255, 0.22);
         --accent: #2997ff;
-        --accent-hover: #52acff;
-        --accent-tint: rgba(41, 151, 255, 0.15);
+        --accent-tint: rgba(41, 151, 255, 0.14);
         --l1: #4ade80;
         --l1-bg: rgba(74, 222, 128, 0.14);
         --l2: #facc15;
@@ -63,15 +70,15 @@
         --l3-bg: rgba(251, 146, 60, 0.14);
         --l4: #f87171;
         --l4-bg: rgba(248, 113, 113, 0.14);
-        --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.35);
-        --shadow-lg: 0 24px 54px rgba(0, 0, 0, 0.55);
+        --shadow-card: 0 2px 16px rgba(0, 0, 0, 0.4);
+        --shadow-hero: 0 30px 70px rgba(0, 0, 0, 0.65);
       }
     }
 
     @media (prefers-contrast: more) {
       :root {
         --border: rgba(128, 128, 128, 0.45);
-        --border-strong: rgba(128, 128, 128, 0.75);
+        --border-strong: rgba(128, 128, 128, 0.8);
       }
     }
 
@@ -86,11 +93,15 @@
     body {
       margin: 0;
       font-family: var(--font-sans);
-      font-size: 17px;
-      line-height: 1.65;
+      font-size: 16px;
+      line-height: 1.75;
+      font-weight: 400;
+      font-variant-numeric: tabular-nums;
       background: var(--bg-page);
       color: var(--text-primary);
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
     }
 
     a {
@@ -107,14 +118,25 @@
       outline-offset: 2px;
     }
 
+    /* 正文内联代码采用克制的纯等宽字体渲染，去除刺眼的灰底胶囊 */
+    code {
+      font-family: var(--font-mono);
+      font-size: 0.88em;
+      font-weight: 500;
+    }
+
+    p code, li code, td code {
+      color: var(--text-primary);
+    }
+
     .container {
       width: 100%;
-      max-width: 1080px;
+      max-width: 1040px;
       margin: 0 auto;
       padding: 0 24px;
     }
 
-    /* Floating Navigation Bar (Liquid Glass layer only) */
+    /* Liquid Glass 顶部导航 */
     .nav-bar {
       position: sticky;
       top: 0;
@@ -129,7 +151,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      min-height: 56px;
+      min-height: 54px;
       gap: 16px;
     }
 
@@ -137,8 +159,9 @@
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      font-weight: 700;
-      font-size: 1rem;
+      font-weight: 600;
+      font-size: 0.98rem;
+      letter-spacing: -0.01em;
       color: var(--text-primary);
     }
 
@@ -147,23 +170,23 @@
     }
 
     .brand img {
-      width: 28px;
-      height: 28px;
-      border-radius: 7px;
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
       object-fit: cover;
     }
 
     .nav-links {
       display: flex;
       align-items: center;
-      gap: 20px;
-      font-size: 0.9rem;
+      gap: 24px;
+      font-size: 0.875rem;
     }
 
     .nav-links a {
       color: var(--text-secondary);
-      font-weight: 500;
-      padding: 10px 4px;
+      font-weight: 400;
+      padding: 8px 2px;
     }
 
     .nav-links a:hover {
@@ -175,78 +198,70 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      min-height: 36px;
-      padding: 6px 14px;
+      min-height: 32px;
+      padding: 5px 14px;
       border-radius: 999px;
-      background: #0071e3;
+      background: var(--accent-btn);
       color: #ffffff;
-      font-size: 0.875rem;
-      font-weight: 600;
+      font-size: 0.82rem;
+      font-weight: 500;
     }
 
     .nav-cta:hover {
-      background: #005bb5;
+      background: var(--accent-btn-hover);
       text-decoration: none;
     }
 
-    /* Hero */
+    /* Apple 居中编辑式首屏 */
     .hero {
-      padding: 64px 0 48px;
+      padding: 68px 0 40px;
+      text-align: center;
     }
 
-    .hero-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 40px;
-      align-items: center;
-    }
-
-    @media (min-width: 900px) {
-      .hero-grid {
-        grid-template-columns: 1.05fr 0.95fr;
-        gap: 48px;
-      }
+    .hero-inner {
+      max-width: 780px;
+      margin: 0 auto 44px;
     }
 
     .eyebrow {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 5px 12px;
-      border-radius: 999px;
-      background: var(--accent-tint);
+      font-size: 0.875rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
       color: var(--accent);
-      font-size: 0.85rem;
-      font-weight: 600;
-      margin-bottom: 16px;
+      margin-bottom: 14px;
     }
 
     h1 {
-      margin: 0 0 14px;
-      font-size: clamp(2.1rem, 4.4vw, 3.25rem);
-      font-weight: 700;
-      letter-spacing: -0.025em;
-      line-height: 1.12;
+      margin: 0 0 18px;
+      font-size: clamp(2.15rem, 4.6vw, 3.4rem);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.2;
     }
 
     .hero-lead {
-      margin: 0 0 10px;
-      font-size: 1.15rem;
-      color: var(--text-primary);
-      font-weight: 500;
+      margin: 0 auto 10px;
+      max-width: 640px;
+      font-size: clamp(1.06rem, 1.8vw, 1.22rem);
+      line-height: 1.65;
+      color: var(--text-secondary);
+      font-weight: 400;
     }
 
-    .hero-sub {
-      margin: 0 0 26px;
-      color: var(--text-secondary);
-      font-size: 1rem;
+    .hero-meta {
+      margin: 0 auto 28px;
+      font-size: 0.875rem;
+      color: var(--text-tertiary);
     }
 
     .hero-actions {
       display: flex;
       flex-wrap: wrap;
+      justify-content: center;
       gap: 12px;
-      margin-bottom: 24px;
     }
 
     .btn {
@@ -254,22 +269,22 @@
       align-items: center;
       justify-content: center;
       min-height: 44px;
-      padding: 10px 22px;
+      padding: 10px 24px;
       border-radius: 999px;
-      font-size: 0.96rem;
-      font-weight: 600;
+      font-size: 0.95rem;
+      font-weight: 500;
       cursor: pointer;
       border: 1px solid transparent;
-      transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+      transition: background 0.16s ease, border-color 0.16s ease;
     }
 
     .btn-primary {
-      background: #0071e3;
+      background: var(--accent-btn);
       color: #ffffff;
     }
 
     .btn-primary:hover {
-      background: #005bb5;
+      background: var(--accent-btn-hover);
       text-decoration: none;
     }
 
@@ -277,7 +292,6 @@
       background: var(--bg-surface);
       color: var(--text-primary);
       border-color: var(--border-strong);
-      box-shadow: var(--shadow-sm);
     }
 
     .btn-secondary:hover {
@@ -285,27 +299,19 @@
       text-decoration: none;
     }
 
-    .meta-strip {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 16px;
-      font-size: 0.88rem;
-      color: var(--text-secondary);
+    /* 宽幅 macOS Terminal 橱窗 */
+    .terminal-wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      text-align: left;
     }
 
-    .meta-strip span {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    /* macOS Terminal Signature Card */
     .terminal-card {
       background: var(--term-bg);
       color: var(--term-text);
-      border-radius: var(--radius-lg);
+      border-radius: var(--radius-xl);
       border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: var(--shadow-lg);
+      box-shadow: var(--shadow-hero);
       overflow: hidden;
     }
 
@@ -313,20 +319,20 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 12px 16px;
+      padding: 13px 18px;
       background: var(--term-bar);
       border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     .traffic-lights {
       display: inline-flex;
-      gap: 7px;
+      gap: 8px;
       align-items: center;
     }
 
     .dot {
-      width: 11px;
-      height: 11px;
+      width: 12px;
+      height: 12px;
       border-radius: 50%;
     }
 
@@ -336,16 +342,16 @@
 
     .terminal-title {
       font-family: var(--font-mono);
-      font-size: 0.78rem;
+      font-size: 0.8rem;
       color: var(--term-muted);
     }
 
     .copy-btn {
       min-height: 30px;
-      padding: 4px 10px;
+      padding: 4px 12px;
       border-radius: 7px;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.07);
+      background: rgba(255, 255, 255, 0.06);
       color: var(--term-text);
       font-family: var(--font-sans);
       font-size: 0.78rem;
@@ -358,17 +364,18 @@
     }
 
     .terminal-body {
-      padding: 18px 20px 20px;
+      padding: 22px 24px;
       font-family: var(--font-mono);
-      font-size: 0.84rem;
-      line-height: 1.65;
+      font-size: 0.88rem;
+      line-height: 1.75;
+      min-height: 148px;
       overflow-x: auto;
     }
 
     .term-cmd {
       color: var(--term-cyan);
       margin-bottom: 10px;
-      white-space: nowrap;
+      font-weight: 500;
     }
 
     .term-line {
@@ -384,6 +391,7 @@
     .mode-pills {
       display: flex;
       flex-wrap: wrap;
+      justify-content: center;
       gap: 6px;
       padding: 12px 16px;
       border-top: 1px solid rgba(255, 255, 255, 0.08);
@@ -392,111 +400,114 @@
 
     .mode-pill {
       min-height: 32px;
-      padding: 5px 10px;
-      border-radius: 8px;
+      padding: 5px 12px;
+      border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       background: transparent;
       color: var(--term-muted);
       font-family: var(--font-sans);
-      font-size: 0.8rem;
+      font-size: 0.82rem;
       font-weight: 500;
       cursor: pointer;
     }
 
     .mode-pill[aria-selected="true"] {
-      background: #0071e3;
-      border-color: #0071e3;
+      background: var(--accent-btn);
+      border-color: var(--accent-btn);
       color: #ffffff;
     }
 
-    /* Sections */
+    /* 通用区块排版 */
     section {
-      padding: 48px 0;
+      padding: 64px 0;
     }
 
     .section-header {
-      max-width: 720px;
-      margin-bottom: 28px;
+      max-width: 680px;
+      margin: 0 auto 36px;
+      text-align: center;
     }
 
     h2 {
-      margin: 0 0 10px;
-      font-size: clamp(1.55rem, 2.8vw, 2.1rem);
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      line-height: 1.22;
+      margin: 0 0 12px;
+      font-size: clamp(1.65rem, 3vw, 2.25rem);
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1.25;
     }
 
     .section-desc {
       margin: 0;
       color: var(--text-secondary);
-      font-size: 1rem;
-    }
-
-    /* Why Sea-Otter */
-    .problem-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 16px;
+      font-size: 1.02rem;
+      line-height: 1.7;
     }
 
     .surface-card {
       background: var(--bg-surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      padding: 24px;
-      box-shadow: var(--shadow-sm);
+      padding: 26px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
     }
 
     .surface-card h3 {
-      margin: 0 0 8px;
-      font-size: 1.05rem;
+      margin: 0 0 10px;
+      font-size: 1.08rem;
       font-weight: 600;
+      letter-spacing: -0.005em;
+      line-height: 1.38;
     }
 
     .surface-card p {
       margin: 0;
       font-size: 0.94rem;
+      line-height: 1.72;
       color: var(--text-secondary);
     }
 
-    /* Capabilities Bento */
+    /* 痛点网格 */
+    .problem-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 18px;
+    }
+
+    /* 能力 Bento 网格 */
     .bento-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 16px;
+      gap: 18px;
     }
 
     .cap-icon {
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 10px;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       background: var(--accent-tint);
       color: var(--accent);
-      margin-bottom: 14px;
+      margin-bottom: 16px;
     }
 
-    .cap-tag {
-      display: inline-block;
-      margin-left: 6px;
-      padding: 1px 8px;
-      border-radius: 6px;
-      background: var(--bg-subtle);
-      color: var(--text-secondary);
+    .cap-spec {
+      margin-top: auto;
+      padding-top: 14px;
       font-family: var(--font-mono);
       font-size: 0.78rem;
-      font-weight: 500;
+      color: var(--text-tertiary);
     }
 
-    /* Safety Matrix */
+    /* 四级安全矩阵 */
     .table-card {
       background: var(--bg-surface);
       border: 1px solid var(--border);
       border-radius: var(--radius-lg);
-      box-shadow: var(--shadow-sm);
+      box-shadow: var(--shadow-card);
       overflow: hidden;
     }
 
@@ -507,11 +518,12 @@
     table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 0.94rem;
+      font-size: 0.93rem;
+      line-height: 1.65;
     }
 
     th, td {
-      padding: 15px 18px;
+      padding: 16px 20px;
       text-align: left;
       border-bottom: 1px solid var(--border);
       vertical-align: top;
@@ -520,7 +532,7 @@
     th {
       background: var(--bg-subtle);
       font-weight: 600;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
       color: var(--text-secondary);
     }
 
@@ -531,10 +543,9 @@
     .tier-badge {
       display: inline-flex;
       align-items: center;
-      gap: 6px;
       padding: 4px 10px;
       border-radius: 999px;
-      font-size: 0.84rem;
+      font-size: 0.82rem;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -547,14 +558,19 @@
     .rules-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 16px;
-      margin-top: 16px;
+      gap: 18px;
+      margin-top: 18px;
     }
 
-    /* Segmented Install & Usage */
+    /* 分段安装与命令行 */
+    .install-center {
+      text-align: center;
+    }
+
     .segmented-wrap {
       display: inline-flex;
       flex-wrap: wrap;
+      justify-content: center;
       gap: 4px;
       padding: 4px;
       border-radius: 12px;
@@ -564,64 +580,60 @@
 
     .seg-btn {
       min-height: 40px;
-      padding: 8px 16px;
+      padding: 8px 18px;
       border: none;
       border-radius: 9px;
       background: transparent;
       color: var(--text-secondary);
       font-family: var(--font-sans);
       font-size: 0.9rem;
-      font-weight: 600;
+      font-weight: 500;
       cursor: pointer;
     }
 
     .seg-btn[aria-selected="true"] {
       background: var(--bg-surface);
       color: var(--text-primary);
-      box-shadow: var(--shadow-sm);
+      box-shadow: var(--shadow-card);
+    }
+
+    .install-box {
+      max-width: 780px;
+      margin: 0 auto;
+      text-align: left;
     }
 
     .code-panel {
       background: var(--term-bg);
       color: var(--term-text);
       border-radius: var(--radius-md);
-      padding: 18px 20px;
+      padding: 20px 22px;
       font-family: var(--font-mono);
-      font-size: 0.85rem;
-      line-height: 1.65;
+      font-size: 0.86rem;
+      line-height: 1.7;
       overflow-x: auto;
       margin: 0;
     }
 
     .install-note {
       margin: 12px 0 0;
-      font-size: 0.9rem;
-      color: var(--text-secondary);
-    }
-
-    code {
-      font-family: var(--font-mono);
-    }
-
-    :not(pre) > code {
-      background: var(--bg-subtle);
-      padding: 2px 6px;
-      border-radius: 6px;
-      font-size: 0.86em;
+      font-size: 0.88rem;
+      color: var(--text-tertiary);
+      text-align: center;
     }
 
     .cli-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 16px;
-      margin-top: 20px;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 18px;
+      margin-top: 28px;
     }
 
     footer {
       border-top: 1px solid var(--border);
-      padding: 28px 0 44px;
-      color: var(--text-secondary);
-      font-size: 0.9rem;
+      padding: 32px 0 48px;
+      color: var(--text-tertiary);
+      font-size: 0.88rem;
     }
 
     .footer-inner {
@@ -637,10 +649,14 @@
         display: none;
       }
       .hero {
-        padding: 40px 0 28px;
+        padding: 44px 0 28px;
       }
       section {
-        padding: 32px 0;
+        padding: 40px 0;
+      }
+      .terminal-body {
+        padding: 16px;
+        font-size: 0.82rem;
       }
     }
 
@@ -662,7 +678,7 @@
         <span>Sea-Otter</span>
       </a>
       <div class="nav-links">
-        <a href="#why">核心痛点</a>
+        <a href="#why">为什么需要</a>
         <a href="#capabilities">核心能力</a>
         <a href="#safety">安全矩阵</a>
         <a href="#install">安装与用法</a>
@@ -672,50 +688,43 @@
   </nav>
 
   <header class="hero">
-    <div class="container hero-grid">
-      <div>
+    <div class="container">
+      <div class="hero-inner">
         <div class="eyebrow">DevSweep Engine · Rule Schema v1.2</div>
-        <h1>像海獭梳理皮毛一样<br>保持开发环境整洁与安全</h1>
+        <h1>像海獭梳理皮毛一样，<br>保持开发环境的整洁与安全</h1>
         <p class="hero-lead">面向新一代 AI 编程工具与开发者 CLI / Agent 的精细化清理与体检工具。</p>
-        <p class="hero-sub">专为 Claude Code、Codex、Cherry Studio、Cursor、Ollama、Antigravity 等现代 AI 工具打造，安全归档冗余，绝不误伤代码仓库与系统红线。</p>
+        <p class="hero-meta">v1.0.0 · 19 款主流工具规则 · 四级安全矩阵 · MIT License</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#install">安装与快速上手</a>
-          <a class="btn btn-secondary" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">查看 GitHub 仓库</a>
-        </div>
-        <div class="meta-strip">
-          <span>v1.0.0</span>
-          <span>·</span>
-          <span>19 款内置规则</span>
-          <span>·</span>
-          <span>MIT License</span>
-          <span>·</span>
-          <span>macOS / Linux</span>
+          <a class="btn btn-secondary" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">访问 GitHub 仓库</a>
         </div>
       </div>
 
-      <div class="terminal-card" aria-label="Sea-Otter CLI 命令预览">
-        <div class="terminal-titlebar">
-          <div class="traffic-lights" aria-hidden="true">
-            <span class="dot dot-close"></span>
-            <span class="dot dot-min"></span>
-            <span class="dot dot-max"></span>
+      <div class="terminal-wrap">
+        <div class="terminal-card" aria-label="Sea-Otter CLI 命令预览">
+          <div class="terminal-titlebar">
+            <div class="traffic-lights" aria-hidden="true">
+              <span class="dot dot-close"></span>
+              <span class="dot dot-min"></span>
+              <span class="dot dot-max"></span>
+            </div>
+            <span class="terminal-title" id="term-title">sea-otter — scan</span>
+            <button type="button" class="copy-btn" id="copy-term-btn" aria-live="polite">复制命令</button>
           </div>
-          <span class="terminal-title" id="term-title">sea-otter — scan</span>
-          <button type="button" class="copy-btn" id="copy-term-btn" aria-live="polite">复制命令</button>
-        </div>
-        <div class="terminal-body" id="term-body">
-          <div class="term-cmd" id="term-cmd">$ sea-otter scan</div>
-          <div class="term-line" id="term-output"></div>
-        </div>
-        <div class="mode-pills" role="tablist" aria-label="CLI 模式切换">
-          <button type="button" class="mode-pill" role="tab" aria-selected="true" data-mode="scan">全盘体检</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="models">端侧模型</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="slim">安全减负</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="ghosts">幽灵探测</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="channels">多通道</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="associations">反向映射</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="secrets">隐私审计</button>
-          <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="rollback">无损回滚</button>
+          <div class="terminal-body" id="term-body">
+            <div class="term-cmd" id="term-cmd">$ sea-otter scan</div>
+            <div class="term-line" id="term-output"></div>
+          </div>
+          <div class="mode-pills" role="tablist" aria-label="CLI 模式切换">
+            <button type="button" class="mode-pill" role="tab" aria-selected="true" data-mode="scan">全盘体检</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="models">端侧模型</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="slim">安全减负</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="ghosts">幽灵探测</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="channels">多通道</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="associations">反向映射</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="secrets">隐私审计</button>
+            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="rollback">无损回滚</button>
+          </div>
         </div>
       </div>
     </div>
@@ -726,28 +735,28 @@
       <div class="container">
         <div class="section-header">
           <h2>为什么需要 Sea-Otter？</h2>
-          <p class="section-desc">传统清理工具通常采用“以 App Bundle 为中心”的粗放匹配模式，面对现代 AI 编程助手与 Agent CLI 时往往失明或误伤。</p>
+          <p class="section-desc">传统清理工具多采用“以 App Bundle 为中心”的粗放匹配模式，面对 Claude Code、Codex、Cherry Studio、Cursor、Ollama、Antigravity 等现代 AI 工具时往往失效。</p>
         </div>
         <div class="problem-grid">
           <article class="surface-card">
             <h3>遗漏核心 Dotfiles</h3>
-            <p>大量配置与会话库分散在 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini</code>、<code>~/.ollama</code> 等家目录隐藏文件夹中，常规工具难以感知。</p>
+            <p>大量配置与会话库分散在 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini</code>、<code>~/.ollama</code> 等家目录隐藏文件夹中，常规工具无法感知。</p>
           </article>
           <article class="surface-card">
             <h3>端侧模型与向量库膨胀</h3>
-            <p>Chrome 会静默拉取 <strong>4.0 GB Gemini Nano</strong>（<code>OptGuideOnDeviceModel</code>），AI 客户端堆积数 GB 会话附件与 <code>IndexedDB</code> 向量库。</p>
+            <p>Chrome 会静默拉取 4.0 GB Gemini Nano（<code>OptGuideOnDeviceModel</code>），AI 客户端亦会堆积数 GB 会话附件与 <code>IndexedDB</code> 向量库。</p>
           </article>
           <article class="surface-card">
             <h3>根目录散落与测试通道孤岛</h3>
-            <p>跨平台 Bug 在 <code>~/Library/Application Support/</code> 根节点生成 <code>(null)</code>、<code>default.store</code>、<code>.ACCC_Lock</code> 或空骨架目录；停用测试通道长期滞留。</p>
+            <p>跨平台 Bug 在 <code>~/Library/Application Support/</code> 根节点遗留 <code>(null)</code>、<code>default.store</code>、<code>.ACCC_Lock</code> 或空骨架目录，长期停用的测试通道持续占位。</p>
           </article>
           <article class="surface-card">
             <h3>孤儿残留与明文凭证混杂</h3>
-            <p>软件卸载后残留 SQLite 会话库、OAuth Token、Refresh Token 与缓存混杂，缺乏敏感度分级、告警与无损回滚机制。</p>
+            <p>软件卸载后残留的 SQLite 会话库、OAuth Token、Refresh Token 与缓存混杂，缺少敏感度分级与安全回滚机制。</p>
           </article>
           <article class="surface-card">
             <h3>误伤开发者工程资产</h3>
-            <p>AI Agent 常直接在用户目录下创建项目工程，传统清理工具缺乏对 <code>.git</code>、<code>.svn</code>、<code>.obsidian</code> 工作区的强制免疫防线。</p>
+            <p>AI Agent 常直接在用户目录下创建工程项目，传统清理工具缺乏对 <code>.git</code> 与 <code>.obsidian</code> 工作区的强制免疫防线。</p>
           </article>
         </div>
       </div>
@@ -756,72 +765,80 @@
     <section id="capabilities">
       <div class="container">
         <div class="section-header">
-          <h2>核心能力（v1.2 Architecture）</h2>
-          <p class="section-desc">从端侧模型权重到原子隔离回滚，覆盖 AI 开发者存储治理全链路。</p>
+          <h2>核心能力</h2>
+          <p class="section-desc">基于 v1.2 Architecture，覆盖端侧模型识别、细粒度裁剪、异常穿透与原子回滚全流程。</p>
         </div>
         <div class="bento-grid">
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
             </div>
-            <h3>端侧大模型识别<span class="cap-tag">--models</span></h3>
-            <p><code>AIModelScanner</code> 识别 <code>.gguf</code>、<code>.safetensors</code>、<code>.onnx</code>、<code>.bin</code>、<code>.pt</code>、<code>.pth</code>、GGUF Magic Header 与 Chrome Gemini Nano，支持独立修剪而不破坏宿主配置。</p>
+            <h3>端侧大模型专项引擎</h3>
+            <p>支持主流权重格式、GGUF Magic Header 与 Chrome Gemini Nano 识别，独立修剪模型体积而不破坏宿主配置。</p>
+            <div class="cap-spec">--models · AIModelScanner</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
             </div>
-            <h3>细粒度会话与向量裁剪<span class="cap-tag">--slim</span></h3>
-            <p>支持 <code>sub_targets</code> 递归拆解与 <code>prunable</code> 标识，精准清理会话大附件（<code>Data/Files</code>）与向量嵌入库（<code>IndexedDB</code>），100% 免疫核心数据库（如 <code>cherrystudio.sqlite</code>）。</p>
+            <h3>细粒度会话与向量裁剪</h3>
+            <p>通过 <code>sub_targets</code> 拆解精准释放会话大附件与向量嵌入库，100% 免疫核心数据库与助手预设。</p>
+            <div class="cap-spec">--slim · Data/Files · IndexedDB</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
             </div>
-            <h3>根目录散落与幽灵探测<span class="cap-tag">--ghosts</span></h3>
-            <p><code>RootOrphanScanner</code> 捕获 <code>^(\(null\)|undefined|null|none|\s+)$</code> 异常目录、历史解包单图（<code>2052-TM*</code>）、CoreData 违规库（<code>default.store*</code>）、死锁标记与 <code>&lt; 64KB</code> 骨架空目录。</p>
+            <h3>根目录散落与幽灵探测</h3>
+            <p>直击存储根节点，自动捕获空指针异常目录、历史解包单图、违规落盘库、死锁标记与 &lt; 64KB 骨架空目录。</p>
+            <div class="cap-spec">--ghosts · RootOrphanScanner</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
             </div>
-            <h3>多通道发布孤岛检测<span class="cap-tag">--channels</span></h3>
-            <p><code>ChannelRedundancyScanner</code> 关联 Chrome / Edge / VS Code 家族矩阵，当正式版近期高频活跃而 Canary / Dev / Beta / Insiders 超过 <strong>90 天</strong>未启动时提示安全清理。</p>
+            <h3>多通道发布孤岛检测</h3>
+            <p>自动关联 Chrome / Edge / VS Code 家族矩阵，在正式版高频活跃时识别超过 90 天未启动的测试通道。</p>
+            <div class="cap-spec">--channels · ChannelRedundancyScanner</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
             </div>
-            <h3>三级反向映射引擎<span class="cap-tag">--associations</span></h3>
-            <p><code>AssociationEngine</code> 通过 <code>Info.plist</code> / <code>CFBundleIdentifier</code>、高频脱节特征字典（<code>Code</code> → VS Code、<code>com.openai.chat</code> → ChatGPT）及 <strong>180 天</strong>未访问启发式识别孤儿残留。</p>
+            <h3>三级反向映射引擎</h3>
+            <p>结合 Info.plist / Bundle ID 反查、脱节特征字典与 180 天未访问启发式推导，解决应用名与目录名脱节漏报。</p>
+            <div class="cap-spec">--associations · AssociationEngine</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
             </div>
-            <h3>敏感凭据隐私审计<span class="cap-tag">--secrets</span></h3>
-            <p><code>SecretLeakAuditor</code> 扫描 JSON / YAML / <code>.env</code> / PEM 私钥与只读 SQLite 中的明文 <code>access_token</code>、<code>api_key</code>、<code>secret</code>、<code>private_key</code>（绝不回显明文值），清理前提示备份或安全抹除。</p>
+            <h3>敏感凭据隐私审计</h3>
+            <p>扫描配置文件、私钥与只读 SQLite 中的明文 Token 与 API Key（绝不回显明文值），清理前提示备份或安全抹除。</p>
+            <div class="cap-spec">--secrets · SecretLeakAuditor</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
             </div>
-            <h3>原生 MCP Server<span class="cap-tag">sea-otter-mcp</span></h3>
-            <p>零依赖实现标准 Model Context Protocol（stdio），向 Antigravity、Claude Code、Cursor 等 Agent 暴露 <code>sea_otter_scan</code>、<code>sea_otter_clean</code>（强制二次确认）与 <code>sea_otter_rollback</code>。</p>
+            <h3>原生 Agentic MCP Server</h3>
+            <p>零依赖实现标准 Model Context Protocol（stdio），向 Antigravity、Claude Code、Cursor 暴露扫描、确认减负与回滚工具。</p>
+            <div class="cap-spec">sea-otter-mcp · stdio</div>
           </article>
 
           <article class="surface-card">
             <div class="cap-icon" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
             </div>
-            <h3>原子隔离与无损回滚<span class="cap-tag">rollback</span></h3>
-            <p>清理归档至 <code>~/.Trash/AppSupport_Cleanup_&lt;timestamp&gt;/</code> 并附带标准 <code>manifest.json</code>（v1.2.0），支持重名消歧、冲突保护与按会话一键无损恢复。</p>
+            <h3>原子隔离与一键无损回滚</h3>
+            <p>归档至带标准 <code>manifest.json</code>（v1.2.0）的时间戳隔离区，支持重名消歧、冲突保护与按会话一键恢复。</p>
+            <div class="cap-spec">sea-otter rollback · ~/.Trash</div>
           </article>
         </div>
       </div>
@@ -849,7 +866,7 @@
                 <tr>
                   <td><span class="tier-badge tier-l1">L1 · 极低风险</span></td>
                   <td>纯垃圾文件、空锁、跨平台 Bug 目录、纯缓存</td>
-                  <td><code>(null)</code> 幽灵目录、<code>default.store</code>、<code>.ACCC_Lock</code>、骨架空目录、Chrome/Edge 纯缓存</td>
+                  <td><code>(null)</code> 幽灵目录、<code>default.store</code>、<code>.ACCC_Lock</code>、骨架空目录、浏览器纯缓存</td>
                   <td><strong>默认勾选</strong>，一键归档隔离</td>
                 </tr>
                 <tr>
@@ -900,21 +917,25 @@
       <div class="container">
         <div class="section-header">
           <h2>安装与使用指南</h2>
-          <p class="section-desc">支持从 GitHub 一键安装、开发者源码模式或克隆后直接免安装运行，并提供原生 MCP Server 集成。</p>
+          <p class="section-desc">支持从 GitHub 一键安装、开发者源码模式或克隆后免安装运行，并提供标准 MCP Server 接入。</p>
         </div>
 
-        <div class="segmented-wrap" role="tablist" aria-label="安装方式选择">
-          <button type="button" class="seg-btn" role="tab" aria-selected="true" data-install="pip">GitHub 一键安装（推荐）</button>
-          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-install="source">源码克隆安装</button>
-          <button type="button" class="seg-btn" role="tab" aria-selected="false" data-install="zero">免安装直接运行</button>
+        <div class="install-center">
+          <div class="segmented-wrap" role="tablist" aria-label="安装方式选择">
+            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-install="pip">GitHub 一键安装（推荐）</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-install="source">源码克隆安装</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-install="zero">免安装直接运行</button>
+          </div>
         </div>
 
-        <pre class="code-panel" id="install-code"><code># 使用 pip 安装到当前用户空间
+        <div class="install-box">
+          <pre class="code-panel" id="install-code"><code># 使用 pip 安装到当前用户空间
 pip install --user git+https://github.com/yourwayai/sea-otter.git
 
 # 或者使用 pipx 进行独立环境隔离安装
 pipx install git+https://github.com/yourwayai/sea-otter.git</code></pre>
-        <p class="install-note" id="install-note">提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已加入系统 <code>PATH</code>。</p>
+          <p class="install-note" id="install-note">提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已加入系统 <code>PATH</code>。</p>
+        </div>
 
         <div class="cli-grid">
           <div class="surface-card">
@@ -966,7 +987,7 @@ sea-otter about</code></pre>
   <footer>
     <div class="container footer-inner">
       <span>Sea-Otter (DevSweep Engine) · MIT License</span>
-      <a href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">github.com/yourwayai/sea-otter</a>
+      <a href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">https://github.com/yourwayai/sea-otter</a>
     </div>
   </footer>
 
@@ -1086,7 +1107,7 @@ sea-otter about</code></pre>
       var installMap = {
         pip: {
           code: "# 使用 pip 安装到当前用户空间\npip install --user git+https://github.com/yourwayai/sea-otter.git\n\n# 或者使用 pipx 进行独立环境隔离安装\npipx install git+https://github.com/yourwayai/sea-otter.git",
-          note: "提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已在您的系统 <code>PATH</code> 中。"
+          note: "提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已加入系统 <code>PATH</code>。"
         },
         source: {
           code: "# 1. 克隆代码仓库\ngit clone https://github.com/yourwayai/sea-otter.git\ncd sea-otter\n\n# 2. 安装可编辑开发版本\npip install --user -e .\n\n# 3. 挂载到本地 PATH（可选，便于在任意目录执行）\nln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter",
