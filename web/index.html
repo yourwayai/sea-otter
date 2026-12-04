@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sea-Otter · AI 时代开发者环境体检与精细化清理工具</title>
+  <meta name="description" content="DevSweep Engine · 面向新一代 AI 编程工具与开发者 CLI/Agent 的精细化清理与体检工具。像海獭梳理皮毛一样，时刻保持开发者环境的整洁与安全。">
+  <style>
+    :root {
+      --bg: #f6f9fc;
+      --surface: #ffffff;
+      --surface-alt: #f0f5fa;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #0284c7;
+      --primary-dark: #0369a1;
+      --accent-soft: #e0f2fe;
+      --code-bg: #0f172a;
+      --code-text: #e2e8f0;
+      --l1: #16a34a;
+      --l2: #ca8a04;
+      --l3: #ea580c;
+      --l4: #dc2626;
+      --radius: 14px;
+      --shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+    }
+
+    a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 0 20px;
+    }
+
+    header.hero {
+      background: linear-gradient(180deg, #e0f2fe 0%, var(--bg) 100%);
+      border-bottom: 1px solid var(--border);
+      padding: 56px 0 44px;
+      text-align: center;
+    }
+
+    .logo {
+      width: 120px;
+      height: 120px;
+      object-fit: cover;
+      border-radius: 24px;
+      box-shadow: var(--shadow);
+      background: var(--surface);
+    }
+
+    h1 {
+      margin: 18px 0 10px;
+      font-size: 2.4rem;
+      letter-spacing: -0.02em;
+    }
+
+    .tagline {
+      font-size: 1.1rem;
+      font-weight: 600;
+      color: var(--text);
+      margin: 0 0 6px;
+    }
+
+    .sub-tagline {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-style: italic;
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 24px;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+    }
+
+    .btn {
+      display: inline-block;
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      transition: background 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-dark);
+      text-decoration: none;
+    }
+
+    .btn-secondary {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: var(--surface-alt);
+      text-decoration: none;
+    }
+
+    main {
+      padding: 36px 0 64px;
+    }
+
+    section {
+      margin-bottom: 44px;
+    }
+
+    h2 {
+      font-size: 1.45rem;
+      margin: 0 0 16px;
+      padding-bottom: 8px;
+      border-bottom: 2px solid var(--border);
+    }
+
+    h3 {
+      font-size: 1.08rem;
+      margin: 0 0 8px;
+    }
+
+    .lead {
+      color: var(--muted);
+      margin: 0 0 16px;
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px 20px;
+      box-shadow: var(--shadow);
+    }
+
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.94rem;
+    }
+
+    .pain-list {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+    }
+
+    .pain-list li {
+      margin-bottom: 8px;
+    }
+
+    .pain-list strong {
+      color: var(--text);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    th {
+      background: var(--surface-alt);
+      font-weight: 600;
+    }
+
+    tr:last-child td {
+      border-bottom: none;
+    }
+
+    .tier {
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .tier-l1 { color: var(--l1); }
+    .tier-l2 { color: var(--l2); }
+    .tier-l3 { color: var(--l3); }
+    .tier-l4 { color: var(--l4); }
+
+    pre {
+      margin: 10px 0 0;
+      padding: 14px 16px;
+      border-radius: 10px;
+      background: var(--code-bg);
+      color: var(--code-text);
+      overflow-x: auto;
+      font-size: 0.86rem;
+      line-height: 1.55;
+    }
+
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    :not(pre) > code {
+      background: var(--accent-soft);
+      color: #0c4a6e;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font-size: 0.88em;
+    }
+
+    .stack {
+      display: grid;
+      gap: 16px;
+    }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 24px 0 36px;
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="container">
+      <img
+        class="logo"
+        src="assets/logo.png"
+        onerror="this.onerror=null;this.src='../assets/logo.png';"
+        alt="Sea-Otter Logo"
+      >
+      <h1>Sea-Otter 🦦</h1>
+      <p class="tagline">DevSweep Engine · 面向新一代 AI 编程工具与开发者 CLI/Agent 的精细化清理与体检工具</p>
+      <p class="sub-tagline">像海獭（Sea Otter）梳理皮毛一样，时刻保持开发者环境的整洁与安全。</p>
+      <div class="badges">
+        <span class="badge">Version 1.0.0</span>
+        <span class="badge">Rule Schema v1.2</span>
+        <span class="badge">19 款内置规则 · 67 项测试</span>
+        <span class="badge">MIT License</span>
+      </div>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">访问 GitHub 仓库</a>
+        <a class="btn btn-secondary" href="#install">查看安装与 CLI 用法</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section id="overview">
+      <h2>🌟 为什么需要 Sea-Otter？</h2>
+      <div class="card">
+        <p class="lead">
+          传统清理工具通常采用“以 App Bundle 为中心”的粗放匹配模式，主要扫描 <code>~/Library</code> 下的 Bundle ID 文件夹。面对现代 AI 编程助手、端侧大模型与 Agent CLI（如 Claude Code、Codex、Cherry Studio、Alma、WorkBuddy、Antigravity、Kiro 等）时往往失效：
+        </p>
+        <ul class="pain-list">
+          <li><strong>遗漏核心 Dotfiles</strong>：大量配置与会话库分散在 <code>~/.claude</code>、<code>~/.codex</code>、<code>~/.gemini</code>、<code>~/.ollama</code> 等家目录隐藏文件夹中。</li>
+          <li><strong>端侧大模型与向量库透明</strong>：Chrome 会静默拉取 <strong>4.0 GB Gemini Nano</strong>（<code>OptGuideOnDeviceModel</code>），AI 客户端堆积数 GB 会话附件与 <code>IndexedDB</code> 向量库。</li>
+          <li><strong>根目录散落与测试通道孤岛</strong>：跨平台代码 Bug 会在 <code>~/Library/Application Support/</code> 根节点生成 <code>(null)</code>、<code>default.store</code>、<code>.ACCC_Lock</code> 或空骨架目录；长期停用的 Canary/Dev/Beta 测试通道滞留大量无用缓存。</li>
+          <li><strong>孤儿残留与敏感凭证混杂</strong>：软件卸载后残留的 SQLite 会话库、OAuth Token、Refresh Token 与代码缓存混杂，缺乏敏感度分级与可恢复机制。</li>
+          <li><strong>误伤开发者资产</strong>：AI Agent 常直接创建工程目录，缺乏对 <code>.git</code> / <code>.obsidian</code> 工作区的强制免疫防线。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="capabilities">
+      <h2>✨ 核心能力 (v1.2 Architecture)</h2>
+      <div class="card-grid">
+        <article class="card">
+          <h3>🧠 端侧大模型识别 (<code>--models</code>)</h3>
+          <p><code>AIModelScanner</code> 支持 <code>.gguf</code>、<code>.safetensors</code>、<code>.onnx</code>、<code>.bin</code>、<code>.pt</code>、<code>.pth</code>、GGUF Magic Header 与 Chrome Optimization Guide（Gemini Nano）识别，支持 <code>scan/clean --models</code> 独立修剪而不破坏宿主配置。</p>
+        </article>
+        <article class="card">
+          <h3>✂️ 细粒度会话与向量裁剪 (<code>--slim</code>)</h3>
+          <p>支持 <code>sub_targets</code> 递归拆解与 <code>prunable</code> 标识，精准清理会话大附件（<code>Data/Files</code>）与向量嵌入库（<code>IndexedDB</code>），100% 免疫核心数据库（如 <code>cherrystudio.sqlite</code>）与助手配置。</p>
+        </article>
+        <article class="card">
+          <h3>👻 根目录散落与幽灵探测 (<code>--ghosts</code>)</h3>
+          <p><code>RootOrphanScanner</code> 直击存储根节点，捕获 <code>^(\(null\)|undefined|null|none|\s+)$</code> 异常目录、历史解包单图（<code>2052-TM*</code>）、CoreData 违规库（<code>default.store*</code>）、死锁标记（<code>.ACCC_Lock</code>/<code>.ADCS_Lock</code>）与 <code>&lt; 64KB</code> 骨架空目录。</p>
+        </article>
+        <article class="card">
+          <h3>🏝️ 多通道发布孤岛检测 (<code>--channels</code>)</h3>
+          <p><code>ChannelRedundancyScanner</code> 自动关联 Chrome / Edge / VS Code 家族矩阵，当正式版近期高频活跃而测试通道（Canary / Dev / Beta / Insiders）超过 <strong>90 天</strong>未启动时，提示一键安全清理。</p>
+        </article>
+        <article class="card">
+          <h3>🔗 三级反向映射孤儿探测 (<code>--associations</code>)</h3>
+          <p><code>AssociationEngine</code> 通过 <code>Info.plist</code> / <code>CFBundleIdentifier</code> 反查、高频脱节特征字典（如 <code>Code</code> → VS Code、<code>com.openai.chat</code> → ChatGPT）及 <strong>180 天</strong>无进程访问启发式推导，捕获已卸载历史应用残留。</p>
+        </article>
+        <article class="card">
+          <h3>🔑 敏感凭据隐私审计 (<code>--secrets</code>)</h3>
+          <p><code>SecretLeakAuditor</code> 深度扫描 JSON / YAML / <code>.env</code> / PEM 私钥与只读 SQLite 中的明文 <code>access_token</code>、<code>api_key</code>、<code>secret</code>、<code>private_key</code>（绝不回显明文值），清理前提示备份或安全抹除。</p>
+        </article>
+        <article class="card">
+          <h3>🤖 原生 Agentic MCP Server</h3>
+          <p><code>sea-otter-mcp</code> 零依赖实现标准 Model Context Protocol（stdio），向 Antigravity、Claude Code、Cursor 等 Agent 暴露 <code>sea_otter_scan</code>、<code>sea_otter_clean</code>（强制 dry-run 预览与二次确认）与 <code>sea_otter_rollback</code>。</p>
+        </article>
+        <article class="card">
+          <h3>⏪ 原子隔离与一键无损回滚</h3>
+          <p>执行 <code>sea-otter rollback</code> 可从 <code>~/.Trash/AppSupport_Cleanup_&lt;timestamp&gt;/</code> 与标准 <code>manifest.json</code>（v1.2.0）按会话无损恢复，支持重名消歧与冲突保护。</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="safety">
+      <h2>🛡️ 四级安全防护矩阵与铁律</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>级别</th>
+              <th>定义</th>
+              <th>典型对象</th>
+              <th>处理与勾选策略</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td class="tier tier-l1">🟢 L1: 极低风险</td>
+              <td>纯垃圾文件、空锁、跨平台 Bug 目录、纯缓存</td>
+              <td><code>(null)</code> 幽灵目录、<code>default.store</code>、<code>.ACCC_Lock</code>、骨架空目录、Chrome/Edge 纯缓存</td>
+              <td><strong>默认勾选</strong>，一键归档隔离</td>
+            </tr>
+            <tr>
+              <td class="tier tier-l2">🟡 L2: 明确已卸载</td>
+              <td>对应软件已删除，残留孤儿历史配置/旧测试通道</td>
+              <td>已卸载的 <code>Codex</code>、<code>Cursor</code>、<code>Chrome Beta</code> 测试通道孤岛等</td>
+              <td><strong>默认勾选</strong>，移入原子隔离区</td>
+            </tr>
+            <tr>
+              <td class="tier tier-l3">🟠 L3: 在用软件减负</td>
+              <td>正在使用的软件，但内部堆积了模型/大附件/缓存</td>
+              <td>Chrome 端侧模型 (4GB)、Cherry Studio 附件/向量库、在用软件缓存</td>
+              <td><strong>默认不勾选</strong>，需 <code>--include-l3</code> 或 <code>--models</code>/<code>--slim</code>/<code>--channels</code> 确认</td>
+            </tr>
+            <tr>
+              <td class="tier tier-l4">🔴 L4: 绝对安全红线</td>
+              <td>macOS 系统核心数据、权限库、代码工程、活跃进程</td>
+              <td><code>com.apple.TCC</code>、<code>AddressBook</code>、<code>CloudDocs</code>、<code>.git</code> 仓库、运行中的进程</td>
+              <td><strong>硬编码屏蔽阻断</strong>，完全禁止删除</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="card" style="margin-top: 16px;">
+        <h3>四大绝对安全铁律</h3>
+        <ul class="pain-list">
+          <li><strong>系统红线库强阻断</strong>：对 <code>com.apple.TCC</code>、<code>AddressBook</code>、<code>CallHistoryDB</code>、<code>CloudDocs</code>、<code>Keychain</code>、<code>com.apple.sharedfilelist</code>、<code>Safari</code>、<code>Mail</code>、<code>Photos</code> 等系统关键库设立硬白名单。</li>
+          <li><strong>多维存活状态交叉验证</strong>：交叉比对系统进程表、常驻守护进程与单例文件锁（<code>SingletonLock</code>），活跃工具自动上锁保护。</li>
+          <li><strong>代码仓库与工程资产强制免疫</strong>：自动探测 <code>.git</code>、<code>.svn</code>、<code>.hg</code>、<code>.obsidian</code> 与规则 <code>exclude_paths</code>，检测到工程资产立即阻断清理。</li>
+          <li><strong>原子隔离归档与敏感凭据审计</strong>：默认归档至 <code>~/.Trash/AppSupport_Cleanup_&lt;timestamp&gt;/</code> 并生成 <code>manifest.json</code>，明文 OAuth Token 与私钥默认跳过。</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="install">
+      <h2>📦 安装与使用方法</h2>
+      <div class="stack">
+        <div class="card">
+          <h3>方式 1：直接从 GitHub 一键安装（推荐）</h3>
+          <pre><code># 使用 pip 安装到当前用户空间
+pip install --user git+https://github.com/yourwayai/sea-otter.git
+
+# 或者使用 pipx 进行独立环境隔离安装
+pipx install git+https://github.com/yourwayai/sea-otter.git</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>方式 2：源码克隆与本地安装（开发者模式）</h3>
+          <pre><code>git clone https://github.com/yourwayai/sea-otter.git
+cd sea-otter
+pip install --user -e .
+ln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>方式 3：免安装直接运行 (Zero Install)</h3>
+          <pre><code>git clone https://github.com/yourwayai/sea-otter.git
+cd sea-otter
+./sea-otter scan</code></pre>
+        </div>
+
+        <div class="card">
+          <h3>常用 CLI 命令与 MCP Server 集成</h3>
+          <pre><code># 全盘扫描与专项体检
+sea-otter scan
+sea-otter scan --models
+sea-otter scan --slim
+sea-otter scan --ghosts
+sea-otter scan --channels
+sea-otter scan --associations
+sea-otter scan --secrets
+sea-otter scan --json
+
+# Dry-run 模拟预览与安全清理（移入原子隔离区）
+sea-otter clean --dry-run
+sea-otter clean cherry-studio --slim --dry-run
+sea-otter clean --models --dry-run
+sea-otter clean --ghosts --dry-run
+sea-otter clean --channels --dry-run
+sea-otter clean --associations --dry-run
+
+# 查看隔离会话与一键无损回滚
+sea-otter rollback --list
+sea-otter rollback --dry-run
+sea-otter rollback
+
+# 规则库校验
+sea-otter rules list
+sea-otter rules validate</code></pre>
+          <pre><code>{
+  "mcpServers": {
+    "sea-otter": {
+      "command": "sea-otter-mcp"
+    }
+  }
+}</code></pre>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      Sea-Otter · MIT License ·
+      <a href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">https://github.com/yourwayai/sea-otter</a>
+    </div>
+  </footer>
+</body>
+</html>
