@@ -1,0 +1,72 @@
+id: jetbrains
+name: JetBrains IDEs
+category: ide
+vendor: JetBrains
+homepage: https://www.jetbrains.com
+
+# 1. 活跃保护机制
+protection:
+  process_names:
+    - "idea"
+    - "pycharm"
+    - "webstorm"
+    - "goland"
+    - "clion"
+    - "rustrover"
+    - "datagrip"
+    - "jetbrains-toolbox"
+
+# 2. 安装状态检测
+detection:
+  app_bundle_id:
+    - com.jetbrains.intellij
+    - com.jetbrains.pycharm
+    - com.jetbrains.WebStorm
+    - com.jetbrains.goland
+    - com.jetbrains.toolbox
+  app_paths:
+    - /Applications/IntelliJ IDEA.app
+    - /Applications/PyCharm.app
+    - /Applications/WebStorm.app
+    - /Applications/JetBrains Toolbox.app
+
+# 3. 目标细分配置
+targets:
+  caches:
+    - path: ~/Library/Caches/JetBrains
+      description: "JetBrains 全系列 IDE 代码索引缓存与 AI Assistant 缓存 (常占数 GB)"
+      default_selected: true
+      prunable: true
+      risk_level: L1_SAFE
+
+    - path: ~/Library/Logs/JetBrains
+      description: "JetBrains 全系列 IDE 运行日志与线程转储文件"
+      default_selected: true
+      prunable: true
+      risk_level: L1_SAFE
+
+    - path: ~/Library/Caches/com.jetbrains.toolbox
+      description: "JetBrains Toolbox 更新与下载缓存"
+      default_selected: true
+      prunable: true
+      risk_level: L1_SAFE
+
+  data_and_history:
+    - path: ~/Library/Application Support/JetBrains/Toolbox/logs
+      description: "JetBrains Toolbox 后台管理日志"
+      default_selected: true
+      prunable: true
+      risk_level: L1_SAFE
+
+  configs:
+    - path: ~/Library/Application Support/JetBrains
+      description: "JetBrains 系列 IDE 个人配置、已装插件与认证凭据 (严格保护)"
+      default_selected: false
+      contains_secrets: true
+      risk_level: L4_DANGER
+
+safety:
+  protect_git_repos: true
+  protect_workspaces: true
+  exclude_paths:
+    - ~/Library/Application Support/JetBrains

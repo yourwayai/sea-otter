@@ -1,0 +1,72 @@
+name: Sea-Otter Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-dist:
+    name: Build & Verify Python Distribution
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install build & verification tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml build twine
+
+      - name: Verify rules sync, schema & unit tests
+        run: |
+          diff -rq rules sea_otter/rules
+          diff -rq schema sea_otter/schema
+          python -m sea_otter.cli rules validate
+          python tests/test_suite.py -v
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Check distribution metadata with twine
+        run: twine check dist/*
+
+      - name: Upload built distributions as workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sea-otter-python-dist
+          path: dist/*
+
+      - name: Publish to PyPI (when PYPI_API_TOKEN secret is set on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [ -n "$TWINE_PASSWORD" ]; then
+            twine upload dist/*
+          else
+            echo "PYPI_API_TOKEN secret not configured; skipping PyPI upload."
+          fi
+
+      - name: Create or update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "Sea-Otter $TAG" --generate-notes
+          fi

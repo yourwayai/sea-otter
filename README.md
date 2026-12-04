@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml"><img src="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml/badge.svg" alt="Sea-Otter CI"></a>
   <a href="https://github.com/yourwayai/sea-otter/releases"><img src="https://img.shields.io/badge/version-1.0.0-blue.svg" alt="Version"></a>
   <a href="https://github.com/yourwayai/sea-otter"><img src="https://img.shields.io/badge/schema-v1.2-purple.svg" alt="Rule Schema v1.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License"></a>
@@ -75,12 +76,17 @@
 
 ```text
 sea-otter/
+├── .github/workflows/           # CI 测试校验与发布打包流水线
+│   ├── ci.yml                   # macOS / Linux 多版本单元测试、规则校验、MCP 冒烟与前端构建
+│   └── release.yml              # Tag 触发 Python Wheel/sdist 构建与 Release 资产发布
 ├── assets/                      # 项目资源（Logo、宣传 Banner 等）
 │   ├── banner.jpg
 │   └── logo.png
+├── packaging/homebrew/          # Homebrew Formula 分发模板
+│   └── sea-otter.rb
 ├── schema/
 │   └── rule.schema.json         # 规则库 JSON Schema 规范 (v1.2)
-├── rules/                       # 19 款主流 AI 工具与开发者生态指纹规则 (YAML)
+├── rules/                       # 25 款主流 AI 工具与开发者生态指纹规则 (YAML)
 │   ├── 5ire.yaml                # 5ire AI Desktop (BGE-M3 本地向量模型)
 │   ├── alma.yaml                # Alma AI Agent
 │   ├── bolt.yaml                # Bolt (bolt.new / Bolt.diy)
@@ -91,15 +97,22 @@ sea-otter/
 │   ├── gemini-antigravity.yaml  # Google Antigravity & Gemini CLI
 │   ├── google-chrome.yaml       # Google Chrome (Gemini Nano 端侧模型、多通道与幽灵规则)
 │   ├── hermes.yaml              # Hermes Agent (多进程守护网关)
+│   ├── jan.yaml                 # Jan AI (本地 GGUF 权重、线程记录与配置隔离)
+│   ├── jetbrains.yaml           # JetBrains IDEs (全系列索引缓存与 AI Assistant 缓存)
 │   ├── kiro.yaml                # Kiro IDE
 │   ├── lark-and-steam.yaml      # 飞书 (Lark/Feishu) & Steam 孤儿库 (保护游戏本体与存档)
+│   ├── lm-studio.yaml           # LM Studio (GGUF / MLX 本地大模型运行时与服务日志)
 │   ├── microsoft-edge.yaml      # Microsoft Edge (多通道矩阵、端侧语音/语言模型)
 │   ├── ollama.yaml              # Ollama 本地模型运行时
+│   ├── raycast.yaml             # Raycast (扩展缓存与敏感剪贴板数据库隔离)
 │   ├── trae.yaml                # ByteDance Trae AI IDE
 │   ├── vscode.yaml              # Visual Studio Code (多通道矩阵与工作区缓存)
+│   ├── warp.yaml                # Warp Terminal (Blocks 数据库保护与多通道分支)
 │   ├── wechat-devtools.yaml     # 微信开发者工具 (模拟器与小程序编译缓存)
 │   ├── windsurf.yaml            # Codeium Windsurf Editor
-│   └── workbuddy.yaml           # WorkBuddy AI
+│   ├── workbuddy.yaml           # WorkBuddy AI
+│   └── zed.yaml                 # Zed Editor (Stable/Preview 多通道与个人配置保护)
+├── web/                         # 官网静态页（用于 AWS Amplify 托管构建）
 ├── docs/
 │   ├── architecture-and-lessons-learned.md # 实战经验与架构指南 (v1.2 Milestone)
 │   ├── rule-schema.md           # 规则规范说明文档
@@ -177,7 +190,7 @@ cd sea-otter
 
 ### 1. 扫描与体检 (`scan`)
 ```bash
-# 默认全盘扫描（包含 19 款规则、根目录幽灵残留与多通道孤岛）
+# 默认全盘扫描（包含 25 款规则、根目录幽灵残留与多通道孤岛）
 sea-otter scan
 
 # 仅扫描指定的一个或多个工具
@@ -260,7 +273,7 @@ sea-otter rollback cleanup_20261125_114500 --force -y
 
 ### 4. 规则库查看与深度校验 (`rules`) & 项目信息 (`about`)
 ```bash
-# 查看内置收录的 19 款工具规则列表
+# 查看内置收录的 25 款工具规则列表
 sea-otter rules list
 
 # 使用 Rule Schema v1.2 校验所有规则的字段、通道矩阵与幽灵正则语法
@@ -296,7 +309,8 @@ sea-otter about
   - [x] **跨平台 Bug 与根目录散落探测 (`RootOrphanScanner`)**：`(null)` 幽灵目录、散落单文件、死锁标记、`< 64KB` 骨架空目录
   - [x] **多通道发布孤岛检测 (`ChannelRedundancyScanner`)**：Edge / Chrome / VS Code 90 天活跃度交叉仲裁
   - [x] **原子隔离归档与一键无损回滚系统 (`sea-otter rollback`)**：`manifest.json` 完整元数据清单
-  - [x] **官方规则库第一轮扩充**：新增并完善 Chrome / Edge / 微信开发者工具 / 飞书 & Steam / VS Code（共 19 款规则）
+  - [x] **官方规则库持续扩充**：覆盖 Chrome / Edge / VS Code / Jan AI / LM Studio / Zed / Warp / Raycast / JetBrains 等共 25 款主流工具
+  - [x] **工程化 CI/CD 与打包模板**：GitHub Actions 跨平台测试与规则校验流水线、`release.yml` 发版流水线及 Homebrew Formula 分发模板
 - [x] **Phase 3 & P2: 生态扩展、反向推导与 Agentic 交付**
   - [x] 应用名与存储路径脱节的三级反向映射引擎 (`Association Engine`)
   - [x] 敏感凭据与 API Key 深度隐私审计 (`Secret Leak Warning`)
@@ -307,4 +321,4 @@ sea-otter about
 
 ## 📄 开源协议
 
-本项目基于 [MIT License](LICENSE) 开源。欢迎通过 PR 贡献更多工具规则，提交前请执行 `sea-otter rules validate` 与 `python3 -m unittest tests.test_suite` 验证合规性。
+本项目基于 [MIT License](LICENSE) 开源。欢迎通过 PR 贡献更多工具规则，提交前请同步更新 `rules/` 与 `sea_otter/rules/` 并执行 `sea-otter rules validate` 与 `python3 tests/test_suite.py` 验证合规性。

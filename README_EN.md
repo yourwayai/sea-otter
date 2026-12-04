@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml"><img src="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml/badge.svg" alt="Sea-Otter CI"></a>
   <a href="https://github.com/yourwayai/sea-otter/releases"><img src="https://img.shields.io/badge/version-1.0.0-blue.svg" alt="Version"></a>
   <a href="https://github.com/yourwayai/sea-otter"><img src="https://img.shields.io/badge/schema-v1.2-purple.svg" alt="Rule Schema v1.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License"></a>
@@ -72,12 +73,17 @@ For modern developers and AI storage governance, **safety precedes everything**.
 
 ```text
 sea-otter/
+├── .github/workflows/           # CI test/lint matrix & release packaging workflows
+│   ├── ci.yml                   # Cross-OS unit tests, rule schema checks, MCP smoke & web build
+│   └── release.yml              # Tag-driven sdist/wheel build & GitHub Release publishing
 ├── assets/                      # Brand assets (banner, logo, icons)
 │   ├── banner.jpg
 │   └── logo.png
+├── packaging/homebrew/          # Homebrew Formula distribution template
+│   └── sea-otter.rb
 ├── schema/                      # Rule schema specification (v1.2)
 │   └── rule.schema.json
-├── rules/                       # 19 curated high-precision rules (YAML)
+├── rules/                       # 25 curated high-precision rules (YAML)
 │   ├── 5ire.yaml                # 5ire AI Desktop (BGE-M3 model weights)
 │   ├── alma.yaml                # Alma AI Agent
 │   ├── bolt.yaml                # Bolt (bolt.new / Bolt.diy)
@@ -88,15 +94,22 @@ sea-otter/
 │   ├── gemini-antigravity.yaml  # Google Antigravity & Gemini CLI
 │   ├── google-chrome.yaml       # Google Chrome (Gemini Nano, channels, ghost rules)
 │   ├── hermes.yaml              # Hermes Agent (Daemon & Supervisor)
+│   ├── jan.yaml                 # Jan AI (local GGUF weights & thread isolation)
+│   ├── jetbrains.yaml           # JetBrains IDEs (IDE index & AI Assistant caches)
 │   ├── kiro.yaml                # Kiro IDE
 │   ├── lark-and-steam.yaml      # Lark/Feishu & Steam orphans (protects games & saves)
+│   ├── lm-studio.yaml           # LM Studio (GGUF / MLX local runtime & logs)
 │   ├── microsoft-edge.yaml      # Microsoft Edge (multi-channel matrix & on-device models)
 │   ├── ollama.yaml              # Ollama Local LLM Runtime
+│   ├── raycast.yaml             # Raycast (extension cache & encrypted store isolation)
 │   ├── trae.yaml                # ByteDance Trae AI IDE
 │   ├── vscode.yaml              # Visual Studio Code (multi-channel matrix & caches)
+│   ├── warp.yaml                # Warp Terminal (Blocks DB protection & Preview channel)
 │   ├── wechat-devtools.yaml     # WeChat DevTools (simulator & build caches)
 │   ├── windsurf.yaml            # Codeium Windsurf Editor
-│   └── workbuddy.yaml           # WorkBuddy AI
+│   ├── workbuddy.yaml           # WorkBuddy AI
+│   └── zed.yaml                 # Zed Editor (Stable/Preview channels & config protection)
+├── web/                         # Static website hosted via AWS Amplify
 ├── docs/                        # Architecture guides & design protocols
 │   ├── architecture-and-lessons-learned.md
 │   ├── rule-schema.md
@@ -163,7 +176,7 @@ Run `sea-otter` with no arguments to open the interactive console, or use subcom
 
 ### 1. Health Inspection (`scan`)
 ```bash
-# Scan all 19 rules, root-level orphans, and multi-channel redundancies
+# Scan all 25 rules, root-level orphans, and multi-channel redundancies
 sea-otter scan
 
 # Scan specific tools only
@@ -244,7 +257,7 @@ sea-otter rollback cleanup_20261125_114500 --force -y
 
 ### 4. Rules Validation (`rules`) & Project Info (`about`)
 ```bash
-# List all 19 curated rules
+# List all 25 curated rules
 sea-otter rules list
 
 # Validate YAML syntax, channels, ghost_rules, and Schema v1.2 compliance
@@ -280,7 +293,8 @@ Exposed tools: `sea_otter_scan`, `sea_otter_clean`, `sea_otter_rollback`.
   - [x] **Root Orphan Scanner (`RootOrphanScanner`)**: `(null)` ghost dirs, scattered files, dead locks, `< 64KB` skeleton dirs
   - [x] **Multi-Channel Redundancy Arbiter (`ChannelRedundancyScanner`)**: 90-day Stable vs Canary/Dev/Beta cross-check
   - [x] **Atomic Quarantine & Lossless Rollback (`sea-otter rollback`)**: `manifest.json` archival & restoration
-  - [x] **Official Rules Expansion Round 1**: Chrome, Edge, WeChat DevTools, Lark/Steam, VS Code (19 rules total)
+  - [x] **Official Rules Expansion**: 25 curated rules including Chrome, Edge, VS Code, Jan AI, LM Studio, Zed, Warp, Raycast, and JetBrains IDEs
+  - [x] **Engineering CI/CD & Packaging**: Cross-OS GitHub Actions (`ci.yml` / `release.yml`) and Homebrew Formula template (`packaging/homebrew/sea-otter.rb`)
 - [x] **Phase 3 & P2: Ecosystem Expansion & Agentic Integration**
   - [x] Three-tier reverse Association Engine for decoupled app/folder names
   - [x] Deep Secret Leak Warning for plaintext OAuth tokens and API keys
@@ -294,7 +308,7 @@ Exposed tools: `sea_otter_scan`, `sea_otter_clean`, `sea_otter_rollback`.
 Contributions of new tool rules or improvements are warmly welcome!
 1. Check the [Schema v1.2 Specification](schema/rule.schema.json).
 2. Add or update `<tool-id>.yaml` under `rules/` (and `sea_otter/rules/`).
-3. Run `sea-otter rules validate` and `python3 -m unittest tests.test_suite` to verify compliance.
+3. Run `diff -rq rules sea_otter/rules`, `sea-otter rules validate`, and `python3 tests/test_suite.py` to verify compliance.
 4. Submit a Pull Request.
 
 ---
