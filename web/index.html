@@ -7,685 +7,11 @@
   <meta name="description" content="DevSweep Engine · 像海獭（Sea Otter）梳理皮毛一样，时刻保持开发者环境的整洁与安全。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
-  <style>
-    :root {
-      color-scheme: light dark;
-      --bg-page: #fbfbfd;
-      --bg-surface: #ffffff;
-      --bg-subtle: #f2f3f5;
-      --bg-glass: rgba(251, 251, 253, 0.8);
-      --text-primary: #1d1d1f;
-      --text-secondary: #515154;
-      --text-tertiary: #6e6e73;
-      --border: rgba(0, 0, 0, 0.08);
-      --border-strong: rgba(0, 0, 0, 0.16);
-      --accent: #0066cc;
-      --accent-btn: #0071e3;
-      --accent-btn-hover: #005bb5;
-      --accent-tint: rgba(0, 113, 227, 0.08);
-      --l1: #15803d;
-      --l1-bg: rgba(21, 128, 61, 0.1);
-      --l2: #92400e;
-      --l2-bg: rgba(217, 119, 6, 0.12);
-      --l3: #c2410c;
-      --l3-bg: rgba(234, 88, 12, 0.11);
-      --l4: #b91c1c;
-      --l4-bg: rgba(220, 38, 38, 0.1);
-      --term-bg: #111317;
-      --term-bar: #1a1d24;
-      --term-text: #f3f4f6;
-      --term-muted: #9ca3af;
-      --term-green: #4ade80;
-      --term-cyan: #38bdf8;
-      --term-yellow: #fbbf24;
-      --shadow-card: 0 2px 12px rgba(0, 0, 0, 0.035);
-      --shadow-hero: 0 28px 60px rgba(0, 0, 0, 0.12);
-      --radius-xl: 22px;
-      --radius-lg: 18px;
-      --radius-md: 12px;
-      /* 中英混排优先系统字体：macOS 走 SF Pro / PingFang SC，跨平台平滑回退至 Inter / Noto Sans SC */
-      --font-sans: "SF Pro SC", "SF Pro Display", "SF Pro Text", "PingFang SC", "Inter", "Noto Sans SC", "Hiragino Sans GB", -apple-system, BlinkMacSystemFont, sans-serif;
-      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
-    }
-
-    @media (prefers-color-scheme: dark) {
-      :root {
-        --bg-page: #000000;
-        --bg-surface: #141519;
-        --bg-subtle: #1d1f25;
-        --bg-glass: rgba(12, 13, 16, 0.8);
-        --text-primary: #f5f5f7;
-        --text-secondary: #a1a1a6;
-        --text-tertiary: #86868b;
-        --border: rgba(255, 255, 255, 0.1);
-        --border-strong: rgba(255, 255, 255, 0.22);
-        --accent: #2997ff;
-        --accent-tint: rgba(41, 151, 255, 0.14);
-        --l1: #4ade80;
-        --l1-bg: rgba(74, 222, 128, 0.14);
-        --l2: #facc15;
-        --l2-bg: rgba(250, 204, 21, 0.14);
-        --l3: #fb923c;
-        --l3-bg: rgba(251, 146, 60, 0.14);
-        --l4: #f87171;
-        --l4-bg: rgba(248, 113, 113, 0.14);
-        --shadow-card: 0 2px 16px rgba(0, 0, 0, 0.4);
-        --shadow-hero: 0 30px 70px rgba(0, 0, 0, 0.65);
-      }
-    }
-
-    @media (prefers-contrast: more) {
-      :root {
-        --border: rgba(128, 128, 128, 0.45);
-        --border-strong: rgba(128, 128, 128, 0.8);
-      }
-    }
-
-    *, *::before, *::after {
-      box-sizing: border-box;
-    }
-
-    html {
-      scroll-behavior: smooth;
-    }
-
-    body {
-      margin: 0;
-      font-family: var(--font-sans);
-      font-size: 16px;
-      line-height: 1.75;
-      font-weight: 400;
-      font-variant-numeric: tabular-nums;
-      background: var(--bg-page);
-      color: var(--text-primary);
-      -webkit-font-smoothing: antialiased;
-      -moz-osx-font-smoothing: grayscale;
-      text-rendering: optimizeLegibility;
-    }
-
-    a {
-      color: var(--accent);
-      text-decoration: none;
-    }
-
-    a:hover {
-      text-decoration: underline;
-    }
-
-    :focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-
-    /* 正文内联代码采用克制的纯等宽字体渲染，去除刺眼的灰底胶囊 */
-    code {
-      font-family: var(--font-mono);
-      font-size: 0.88em;
-      font-weight: 500;
-    }
-
-    p code, li code, td code {
-      color: var(--text-primary);
-    }
-
-    .container {
-      width: 100%;
-      max-width: 1040px;
-      margin: 0 auto;
-      padding: 0 24px;
-    }
-
-    /* Liquid Glass 顶部导航 */
-    .nav-bar {
-      position: sticky;
-      top: 0;
-      z-index: 50;
-      background: var(--bg-glass);
-      backdrop-filter: saturate(180%) blur(20px);
-      -webkit-backdrop-filter: saturate(180%) blur(20px);
-      border-bottom: 1px solid var(--border);
-    }
-
-    .nav-inner {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      min-height: 54px;
-      gap: 16px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 10px;
-      font-weight: 600;
-      font-size: 0.98rem;
-      letter-spacing: -0.01em;
-      color: var(--text-primary);
-    }
-
-    .brand:hover {
-      text-decoration: none;
-    }
-
-    .brand img {
-      width: 26px;
-      height: 26px;
-      border-radius: 6px;
-      object-fit: cover;
-    }
-
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 24px;
-      font-size: 0.875rem;
-    }
-
-    .nav-links a {
-      color: var(--text-secondary);
-      font-weight: 400;
-      padding: 8px 2px;
-    }
-
-    .nav-links a:hover {
-      color: var(--text-primary);
-      text-decoration: none;
-    }
-
-    .nav-cta {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 32px;
-      padding: 5px 14px;
-      border-radius: 999px;
-      background: var(--accent-btn);
-      color: #ffffff;
-      font-size: 0.82rem;
-      font-weight: 500;
-    }
-
-    .nav-cta:hover {
-      background: var(--accent-btn-hover);
-      text-decoration: none;
-    }
-
-    /* Apple 居中编辑式首屏 */
-    .hero {
-      padding: 68px 0 40px;
-      text-align: center;
-    }
-
-    .hero-inner {
-      max-width: 780px;
-      margin: 0 auto 44px;
-    }
-
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      font-size: 0.875rem;
-      font-weight: 500;
-      letter-spacing: 0.01em;
-      color: var(--accent);
-      margin-bottom: 14px;
-    }
-
-    h1 {
-      margin: 0 0 18px;
-      font-size: clamp(2.15rem, 4.6vw, 3.4rem);
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      line-height: 1.2;
-    }
-
-    .hero-lead {
-      margin: 0 auto 10px;
-      max-width: 640px;
-      font-size: clamp(1.06rem, 1.8vw, 1.22rem);
-      line-height: 1.65;
-      color: var(--text-secondary);
-      font-weight: 400;
-    }
-
-    .hero-meta {
-      margin: 0 auto 28px;
-      font-size: 0.875rem;
-      color: var(--text-tertiary);
-    }
-
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 12px;
-    }
-
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: 10px 24px;
-      border-radius: 999px;
-      font-size: 0.95rem;
-      font-weight: 500;
-      cursor: pointer;
-      border: 1px solid transparent;
-      transition: background 0.16s ease, border-color 0.16s ease;
-    }
-
-    .btn-primary {
-      background: var(--accent-btn);
-      color: #ffffff;
-    }
-
-    .btn-primary:hover {
-      background: var(--accent-btn-hover);
-      text-decoration: none;
-    }
-
-    .btn-secondary {
-      background: var(--bg-surface);
-      color: var(--text-primary);
-      border-color: var(--border-strong);
-    }
-
-    .btn-secondary:hover {
-      background: var(--bg-subtle);
-      text-decoration: none;
-    }
-
-    /* 视觉 Banner */
-    .hero-banner {
-      max-width: 880px;
-      margin: 0 auto 32px;
-      border-radius: var(--radius-xl);
-      overflow: hidden;
-      border: 1px solid var(--border);
-      box-shadow: var(--shadow-hero);
-      background: var(--bg-surface);
-    }
-
-    .hero-banner img {
-      display: block;
-      width: 100%;
-      height: auto;
-    }
-
-    /* 宽幅 macOS Terminal 橱窗 */
-    .terminal-wrap {
-      max-width: 880px;
-      margin: 0 auto;
-      text-align: left;
-    }
-
-    .terminal-card {
-      background: var(--term-bg);
-      color: var(--term-text);
-      border-radius: var(--radius-xl);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      box-shadow: var(--shadow-hero);
-      overflow: hidden;
-    }
-
-    .terminal-titlebar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 13px 18px;
-      background: var(--term-bar);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .traffic-lights {
-      display: inline-flex;
-      gap: 8px;
-      align-items: center;
-    }
-
-    .dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-    }
-
-    .dot-close { background: #ff5f57; }
-    .dot-min { background: #febc2e; }
-    .dot-max { background: #28c840; }
-
-    .terminal-title {
-      font-family: var(--font-mono);
-      font-size: 0.8rem;
-      color: var(--term-muted);
-    }
-
-    .copy-btn {
-      min-height: 30px;
-      padding: 4px 12px;
-      border-radius: 7px;
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(255, 255, 255, 0.06);
-      color: var(--term-text);
-      font-family: var(--font-sans);
-      font-size: 0.78rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-
-    .copy-btn:hover {
-      background: rgba(255, 255, 255, 0.14);
-    }
-
-    .terminal-body {
-      padding: 22px 24px;
-      font-family: var(--font-mono);
-      font-size: 0.88rem;
-      line-height: 1.75;
-      min-height: 148px;
-      overflow-x: auto;
-    }
-
-    .term-cmd {
-      color: var(--term-cyan);
-      margin-bottom: 10px;
-      font-weight: 500;
-    }
-
-    .term-line {
-      color: var(--term-text);
-      white-space: pre-wrap;
-      word-break: break-word;
-    }
-
-    .term-muted { color: var(--term-muted); }
-    .term-green { color: var(--term-green); }
-    .term-yellow { color: var(--term-yellow); }
-
-    .mode-pills {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 6px;
-      padding: 12px 16px;
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-      background: rgba(255, 255, 255, 0.02);
-    }
-
-    .mode-pill {
-      min-height: 32px;
-      padding: 5px 12px;
-      border-radius: 999px;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: transparent;
-      color: var(--term-muted);
-      font-family: var(--font-sans);
-      font-size: 0.82rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-
-    .mode-pill[aria-selected="true"] {
-      background: var(--accent-btn);
-      border-color: var(--accent-btn);
-      color: #ffffff;
-    }
-
-    /* 通用区块排版 */
-    section {
-      padding: 64px 0;
-    }
-
-    .section-header {
-      max-width: 680px;
-      margin: 0 auto 36px;
-      text-align: center;
-    }
-
-    h2 {
-      margin: 0 0 12px;
-      font-size: clamp(1.65rem, 3vw, 2.25rem);
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      line-height: 1.25;
-    }
-
-    .section-desc {
-      margin: 0;
-      color: var(--text-secondary);
-      font-size: 1.02rem;
-      line-height: 1.7;
-    }
-
-    .surface-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 26px;
-      box-shadow: var(--shadow-card);
-      display: flex;
-      flex-direction: column;
-    }
-
-    .surface-card h3 {
-      margin: 0 0 10px;
-      font-size: 1.08rem;
-      font-weight: 600;
-      letter-spacing: -0.005em;
-      line-height: 1.38;
-    }
-
-    .surface-card p {
-      margin: 0;
-      font-size: 0.94rem;
-      line-height: 1.72;
-      color: var(--text-secondary);
-    }
-
-    /* 痛点网格 */
-    .problem-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-      gap: 18px;
-    }
-
-    /* 能力 Bento 网格 */
-    .bento-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-      gap: 18px;
-    }
-
-    .cap-icon {
-      width: 38px;
-      height: 38px;
-      border-radius: 10px;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      background: var(--accent-tint);
-      color: var(--accent);
-      margin-bottom: 16px;
-    }
-
-    .cap-spec {
-      margin-top: auto;
-      padding-top: 14px;
-      font-family: var(--font-mono);
-      font-size: 0.78rem;
-      color: var(--text-tertiary);
-    }
-
-    /* 四级安全矩阵 */
-    .table-card {
-      background: var(--bg-surface);
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      box-shadow: var(--shadow-card);
-      overflow: hidden;
-    }
-
-    .table-scroll {
-      overflow-x: auto;
-    }
-
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 0.93rem;
-      line-height: 1.65;
-    }
-
-    th, td {
-      padding: 16px 20px;
-      text-align: left;
-      border-bottom: 1px solid var(--border);
-      vertical-align: top;
-    }
-
-    th {
-      background: var(--bg-subtle);
-      font-weight: 600;
-      font-size: 0.85rem;
-      color: var(--text-secondary);
-    }
-
-    tr:last-child td {
-      border-bottom: none;
-    }
-
-    .tier-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.82rem;
-      font-weight: 600;
-      white-space: nowrap;
-    }
-
-    .tier-l1 { background: var(--l1-bg); color: var(--l1); }
-    .tier-l2 { background: var(--l2-bg); color: var(--l2); }
-    .tier-l3 { background: var(--l3-bg); color: var(--l3); }
-    .tier-l4 { background: var(--l4-bg); color: var(--l4); }
-
-    .rules-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-      gap: 18px;
-      margin-top: 18px;
-    }
-
-    /* 分段安装与命令行 */
-    .install-center {
-      text-align: center;
-    }
-
-    .segmented-wrap {
-      display: inline-flex;
-      flex-wrap: wrap;
-      justify-content: center;
-      gap: 4px;
-      padding: 4px;
-      border-radius: 12px;
-      background: var(--bg-subtle);
-      margin-bottom: 18px;
-    }
-
-    .seg-btn {
-      min-height: 40px;
-      padding: 8px 18px;
-      border: none;
-      border-radius: 9px;
-      background: transparent;
-      color: var(--text-secondary);
-      font-family: var(--font-sans);
-      font-size: 0.9rem;
-      font-weight: 500;
-      cursor: pointer;
-    }
-
-    .seg-btn[aria-selected="true"] {
-      background: var(--bg-surface);
-      color: var(--text-primary);
-      box-shadow: var(--shadow-card);
-    }
-
-    .install-box {
-      max-width: 780px;
-      margin: 0 auto;
-      text-align: left;
-    }
-
-    .code-panel {
-      background: var(--term-bg);
-      color: var(--term-text);
-      border-radius: var(--radius-md);
-      padding: 20px 22px;
-      font-family: var(--font-mono);
-      font-size: 0.86rem;
-      line-height: 1.7;
-      overflow-x: auto;
-      margin: 0;
-    }
-
-    .install-note {
-      margin: 12px 0 0;
-      font-size: 0.88rem;
-      color: var(--text-tertiary);
-      text-align: center;
-    }
-
-    .cli-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-      gap: 18px;
-      margin-top: 28px;
-    }
-
-    footer {
-      border-top: 1px solid var(--border);
-      padding: 32px 0 48px;
-      color: var(--text-tertiary);
-      font-size: 0.88rem;
-    }
-
-    .footer-inner {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-
-    @media (max-width: 640px) {
-      .nav-links {
-        display: none;
-      }
-      .hero {
-        padding: 44px 0 28px;
-      }
-      section {
-        padding: 40px 0;
-      }
-      .terminal-body {
-        padding: 16px;
-        font-size: 0.82rem;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      html {
-        scroll-behavior: auto;
-      }
-      * {
-        transition: none !important;
-      }
-    }
-  </style>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+  </noscript>
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <nav class="nav-bar" aria-label="主导航">
@@ -695,12 +21,16 @@
         <span>Sea-Otter</span>
       </a>
       <div class="nav-links">
+        <a href="#demo">CLI 预览</a>
         <a href="#why">为什么需要</a>
         <a href="#capabilities">核心能力</a>
         <a href="#safety">安全矩阵</a>
         <a href="#install">安装与用法</a>
       </div>
-      <a class="nav-cta" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">GitHub</a>
+      <div class="nav-actions">
+        <a class="lang-switch" href="en.html" lang="en">EN</a>
+        <a class="nav-cta" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
     </div>
   </nav>
 
@@ -724,38 +54,47 @@
           alt="Sea-Otter AI 时代开发者环境体检师 Banner"
         >
       </div>
-
-      <div class="terminal-wrap">
-        <div class="terminal-card" aria-label="Sea-Otter CLI 命令预览">
-          <div class="terminal-titlebar">
-            <div class="traffic-lights" aria-hidden="true">
-              <span class="dot dot-close"></span>
-              <span class="dot dot-min"></span>
-              <span class="dot dot-max"></span>
-            </div>
-            <span class="terminal-title" id="term-title">sea-otter — scan</span>
-            <button type="button" class="copy-btn" id="copy-term-btn" aria-live="polite">复制命令</button>
-          </div>
-          <div class="terminal-body" id="term-body">
-            <div class="term-cmd" id="term-cmd">$ sea-otter scan</div>
-            <div class="term-line" id="term-output"></div>
-          </div>
-          <div class="mode-pills" role="tablist" aria-label="CLI 模式切换">
-            <button type="button" class="mode-pill" role="tab" aria-selected="true" data-mode="scan">全盘体检</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="models">端侧模型</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="slim">安全减负</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="ghosts">幽灵探测</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="channels">多通道</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="associations">反向映射</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="secrets">隐私审计</button>
-            <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="rollback">无损回滚</button>
-          </div>
-        </div>
-      </div>
     </div>
   </header>
 
   <main>
+    <section id="demo">
+      <div class="container">
+        <div class="section-header">
+          <h2>交互式 CLI 体验预览</h2>
+          <p class="section-desc">支持方向键或点击切换不同清理模式，所有高风险路径自动受保护，默认先以 Dry-run 或原子隔离方式运行。</p>
+        </div>
+
+        <div class="terminal-wrap">
+          <div class="terminal-card" aria-label="Sea-Otter CLI 真实输出预览">
+            <div class="terminal-titlebar">
+              <div class="traffic-lights" aria-hidden="true">
+                <span class="dot dot-close"></span>
+                <span class="dot dot-min"></span>
+                <span class="dot dot-max"></span>
+              </div>
+              <span class="terminal-title" id="term-title">sea-otter — scan</span>
+              <button type="button" class="copy-btn" id="copy-term-btn" aria-live="polite">复制命令</button>
+            </div>
+            <div class="terminal-body" id="term-body">
+              <div class="term-cmd" id="term-cmd">$ sea-otter scan</div>
+              <div id="term-output"></div>
+            </div>
+            <div class="mode-pills" role="tablist" aria-label="CLI 模式切换">
+              <button type="button" class="mode-pill" role="tab" aria-selected="true" data-mode="scan">全盘体检</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="models">端侧模型</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="slim">安全减负</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="ghosts">幽灵探测</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="channels">多通道</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="associations">反向映射</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="secrets">隐私审计</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="rollback">无损回滚</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <section id="why">
       <div class="container">
         <div class="section-header">
@@ -954,18 +293,23 @@
         </div>
 
         <div class="install-box">
-          <pre class="code-panel" id="install-code"><code># 使用 pip 安装到当前用户空间
+          <div class="code-block-wrap">
+            <button type="button" class="copy-btn code-copy-btn" aria-live="polite">复制</button>
+            <pre class="code-panel" id="install-code"><code># 使用 pip 安装到当前用户空间
 pip install --user git+https://github.com/yourwayai/sea-otter.git
 
 # 或者使用 pipx 进行独立环境隔离安装
 pipx install git+https://github.com/yourwayai/sea-otter.git</code></pre>
+          </div>
           <p class="install-note" id="install-note">提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已加入系统 <code>PATH</code>。</p>
         </div>
 
         <div class="cli-grid">
           <div class="surface-card">
             <h3>常用 CLI 子命令</h3>
-            <pre class="code-panel"><code># 扫描与体检
+            <div class="code-block-wrap">
+              <button type="button" class="copy-btn code-copy-btn" aria-live="polite">复制</button>
+              <pre class="code-panel"><code># 扫描与体检
 sea-otter scan
 sea-otter scan cursor codex google-chrome
 sea-otter scan --models
@@ -983,11 +327,14 @@ sea-otter clean --models --dry-run
 sea-otter clean --ghosts --dry-run
 sea-otter clean --channels --dry-run
 sea-otter clean --associations --dry-run</code></pre>
+            </div>
           </div>
 
           <div class="surface-card">
             <h3>回滚、规则校验与 MCP Server</h3>
-            <pre class="code-panel"><code># 原子隔离区查看与无损回滚
+            <div class="code-block-wrap">
+              <button type="button" class="copy-btn code-copy-btn" aria-live="polite">复制</button>
+              <pre class="code-panel"><code># 原子隔离区查看与无损回滚
 sea-otter rollback --list
 sea-otter rollback --dry-run
 sea-otter rollback
@@ -996,13 +343,18 @@ sea-otter rollback
 sea-otter rules list
 sea-otter rules validate
 sea-otter about</code></pre>
-            <pre class="code-panel" style="margin-top: 12px;"><code>{
+            </div>
+            <div class="card-subtitle">MCP 客户端配置（Antigravity / Claude Code / Cursor）</div>
+            <div class="code-block-wrap">
+              <button type="button" class="copy-btn code-copy-btn" aria-live="polite">复制</button>
+              <pre class="code-panel"><code>{
   "mcpServers": {
     "sea-otter": {
       "command": "sea-otter-mcp"
     }
   }
 }</code></pre>
+            </div>
           </div>
         </div>
       </div>
@@ -1016,123 +368,127 @@ sea-otter about</code></pre>
     </div>
   </footer>
 
+  <script src="app.js"></script>
   <script>
-    (function () {
-      var modeData = {
+    window.initSeaOtterPage({
+      copyLabel: "复制",
+      termCopyLabel: "复制命令",
+      copiedLabel: "已复制",
+      modeData: {
         scan: {
           title: "sea-otter — scan",
           cmd: "sea-otter scan",
           lines: [
-            "<span class=\"term-cyan\">🔍 全盘体检：覆盖 19 款内置规则、根目录幽灵残留、多通道孤岛与反向映射</span>",
-            "<span class=\"term-muted\">  • 交叉比对运行进程与 SingletonLock 单例锁，活跃工具自动上锁保护</span>",
-            "<span class=\"term-green\">  • L1~L4 四级安全防护矩阵分级输出空间占用与风险等级</span>"
+            "<span class=\"term-cyan\">🔍 正在扫描系统中的 AI 开发者工具与 Agent 残留...</span>",
+            "",
+            "📦 <strong>Hermes Agent</strong> <span class=\"term-muted\">(hermes)</span> -> <span class=\"term-blue\">🔵 正在运行 (Running - 保护锁定)</span>",
+            "   <span class=\"term-muted\">活跃进程:</span> <span class=\"term-blue\">hermes_cli.main --profile default</span> <span class=\"term-yellow\">(🛡️ 安全防线已锁定保护)</span>",
+            "   • [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-red\">[L4 绝对红线·硬阻断]</span> ~/.hermes <span class=\"term-red\">⚠️[软件正在运行中，强制锁定保护]</span>",
+            "",
+            "📦 <strong>OpenAI Codex CLI</strong> <span class=\"term-muted\">(codex)</span> -> <span class=\"term-yellow\">🟠 孤儿残留 (Orphaned)</span>",
+            "   • [<span class=\"term-magenta\">认证凭据</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/.codex/auth.json <span class=\"term-red\">⚠️[高危隐私告警·明文凭据/Secret Included]</span>",
+            "",
+            "<span class=\"term-cyan\">📊 安全矩阵分级汇总:</span> <span class=\"term-green\">🟢 L1 极低风险</span> | <span class=\"term-yellow\">🟡 L2 明确已卸载</span> | <span class=\"term-yellow\">🟠 L3 在用减负</span> | <span class=\"term-red\">🔴 L4 绝对红线</span>"
           ]
         },
         models: {
           title: "sea-otter — scan --models",
           cmd: "sea-otter scan --models",
           lines: [
-            "<span class=\"term-cyan\">🧠 AIModelScanner：专项识别端侧大模型与权重文件</span>",
-            "<span class=\"term-muted\">  • 支持 .gguf / .safetensors / .onnx / .bin / .pt / .pth 与 GGUF Magic Header</span>",
-            "<span class=\"term-yellow\">  • 识别 Chrome Gemini Nano (OptGuideOnDeviceModel 4.0 GB)，独立修剪不破坏配置</span>"
+            "<span class=\"term-cyan\">🧠 正在扫描系统中的本地端侧 AI 大模型与权重占用...</span>",
+            "",
+            "📦 <strong>Google Chrome</strong> <span class=\"term-muted\">(google-chrome)</span> -> <span class=\"term-green\">🟢 已安装 (Installed)</span>",
+            "   • [<span class=\"term-magenta\">本地 AI 模型</span>] <span class=\"term-yellow\">[L3 在用减负·需确认]</span> ~/Library/Application Support/Google/Chrome/*/OptGuideOnDeviceModel <span class=\"term-muted\">(4.0 GB)</span> <span class=\"term-cyan\">🧠[本地模型权重 (4.0 GB)]</span>",
+            "     <span class=\"term-muted\">↳ [Gemini Nano] Chrome Optimization Guide 端侧 AI 大语言模型</span>",
+            "",
+            "📦 <strong>5ire AI Desktop</strong> <span class=\"term-muted\">(5ire)</span> -> <span class=\"term-yellow\">🟠 孤儿残留 (Orphaned)</span>",
+            "   • [<span class=\"term-magenta\">本地 AI 模型</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/Library/Application Support/5ire/transformers-models <span class=\"term-muted\">(560.0 MB)</span> <span class=\"term-cyan\">🧠[本地模型权重]</span>",
+            "     <span class=\"term-muted\">↳ [BGE-M3] 本地向量嵌入模型，独立修剪不破坏宿主配置</span>"
           ]
         },
         slim: {
           title: "sea-otter — clean cherry-studio --slim --dry-run",
           cmd: "sea-otter clean cherry-studio --slim --dry-run",
           lines: [
-            "<span class=\"term-cyan\">✂️ 细粒度减负模式：sub_targets 递归拆解与 prunable 标识</span>",
-            "<span class=\"term-muted\">  • 精准清理会话大附件 (Data/Files) 与向量嵌入库 (IndexedDB)</span>",
-            "<span class=\"term-green\">  • 100% 免疫核心数据库 (cherrystudio.sqlite) 与助手配置</span>"
+            "<span class=\"term-magenta\">✂️ [安全减负模式 (Slimming Mode)]：保留主配置与核心对话，专注释放会话大附件与过期向量库</span>",
+            "<span class=\"term-muted\">🛡️ [安全保护屏障] 核心会话数据库 (cherrystudio.sqlite)、助手 Prompt 模板与 API 密钥已受到绝对保护。</span>",
+            "",
+            "🎯 待清理目标清单 <span class=\"term-muted\">(已通过四级安全防护矩阵仲裁)</span>:",
+            "  [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-yellow\">[L3 在用减负·需确认]</span> <span class=\"term-magenta\">📎[会话大附件]</span> ~/Library/Application Support/CherryStudio/Data/Files <span class=\"term-muted\">(1.5 GB)</span>",
+            "  [<span class=\"term-magenta\">本地 AI 模型</span>] <span class=\"term-yellow\">[L3 在用减负·需确认]</span> <span class=\"term-cyan\">🧠[本地模型权重 (1.2 GB)]</span> ~/Library/Application Support/CherryStudio/IndexedDB <span class=\"term-muted\">(1.2 GB)</span>",
+            "",
+            "<span class=\"term-cyan\">🛡️ [Dry-run 只读模式] 模拟运行，未对文件系统做任何改动。</span>"
           ]
         },
         ghosts: {
           title: "sea-otter — scan --ghosts",
           cmd: "sea-otter scan --ghosts",
           lines: [
-            "<span class=\"term-cyan\">👻 RootOrphanScanner：直击存储根节点散落与幽灵异常</span>",
-            "<span class=\"term-muted\">  • 捕获 (null)/undefined 目录、2052-TM* 解包单图与 default.store* 违规库</span>",
-            "<span class=\"term-green\">  • 识别 .ACCC_Lock/.ADCS_Lock 死锁标记与 &lt; 64KB 骨架空目录 (L1 极低风险)</span>"
+            "<span class=\"term-green\">👻 正在扫描存储根目录散落文件、幽灵目录与骨架空目录...</span>",
+            "",
+            "📦 <strong>根目录散落与幽灵残留</strong> <span class=\"term-muted\">(root-orphans)</span> -> <span class=\"term-yellow\">🟠 孤儿残留 (Orphaned)</span>",
+            "   • [<span class=\"term-magenta\">幽灵目录</span>] <span class=\"term-green\">[L1 极低风险]</span> ~/Library/Application Support/(null) <span class=\"term-green\">👻[空指针幽灵]</span>",
+            "   • [<span class=\"term-magenta\">过期死锁</span>] <span class=\"term-green\">[L1 极低风险]</span> ~/Library/Application Support/.ACCC_Lock <span class=\"term-green\">🔒[过期死锁标记]</span>",
+            "   • [<span class=\"term-magenta\">散落引导图</span>] <span class=\"term-green\">[L1 极低风险]</span> ~/Library/Application Support/2052-TM10002069.png <span class=\"term-green\">📄[根目录散落单文件]</span>",
+            "   • [<span class=\"term-magenta\">骨架空目录</span>] <span class=\"term-green\">[L1 极低风险]</span> ~/Library/Application Support/ProApps <span class=\"term-muted\">(&lt; 64 KB)</span> <span class=\"term-green\">🦴[骨架空目录]</span>"
           ]
         },
         channels: {
           title: "sea-otter — scan --channels",
           cmd: "sea-otter scan --channels",
           lines: [
-            "<span class=\"term-cyan\">🏝️ ChannelRedundancyScanner：浏览器与 IDE 多通道发布孤岛检测</span>",
-            "<span class=\"term-muted\">  • 自动关联 Chrome / Edge / VS Code 家族矩阵</span>",
-            "<span class=\"term-yellow\">  • 正式版近期活跃且 Canary/Dev/Beta/Insiders 超过 90 天未用时提示安全清理</span>"
+            "<span class=\"term-yellow\">🏝️ 正在执行浏览器与 IDE 多通道发布孤岛交叉检测 (Channel Cross-Check)...</span>",
+            "",
+            "📦 <strong>多通道发布孤岛</strong> <span class=\"term-muted\">(channel-redundancy)</span> -> <span class=\"term-yellow\">🟠 孤儿残留 (Orphaned)</span>",
+            "   <span class=\"term-cyan\">检测凭证: 主通道活跃: Microsoft Edge (1 天内使用)</span>",
+            "   • [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/Library/Application Support/Microsoft Edge Canary <span class=\"term-muted\">(212.0 MB)</span> <span class=\"term-yellow\">🏝️[停用测试通道·CANARY &gt;90天未用]</span>",
+            "   • [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/Library/Application Support/Microsoft Edge Dev <span class=\"term-muted\">(52.0 MB)</span> <span class=\"term-yellow\">🏝️[停用测试通道·DEV &gt;90天未用]</span>"
           ]
         },
         associations: {
           title: "sea-otter — scan --associations",
           cmd: "sea-otter scan --associations",
           lines: [
-            "<span class=\"term-cyan\">🔗 AssociationEngine：三级反向映射引擎</span>",
-            "<span class=\"term-muted\">  • 一级 Info.plist/CFBundleIdentifier · 二级脱节特征字典 (Code → VS Code)</span>",
-            "<span class=\"term-yellow\">  • 三级启发式探测：无对应应用且超过 180 天未被任何进程访问</span>"
+            "<span class=\"term-cyan\">🔗 正在执行应用名与路径脱节的三级反向映射孤儿扫描 (Association Engine)...</span>",
+            "",
+            "📦 <strong>孤儿目录反向映射</strong> <span class=\"term-muted\">(orphan-associations)</span> -> <span class=\"term-yellow\">🟠 孤儿残留 (Orphaned)</span>",
+            "   • [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/Library/Application Support/Skype <span class=\"term-muted\">(276.0 MB)</span> <span class=\"term-yellow\">🔗[L2 特征库·Skype]</span>",
+            "     <span class=\"term-muted\">↳ 二级特征字典反向映射：目录 [Skype] 对应应用 [Skype] 已卸载</span>",
+            "   • [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/Library/Application Support/com.legacy.client <span class=\"term-cyan\">🔗[L1 Plist反查]</span>",
+            "   • [<span class=\"term-magenta\">数据与会话</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/Library/Application Support/old_client <span class=\"term-yellow\">🕰️[L3 启发式孤儿·&gt;180天未访问]</span>"
           ]
         },
         secrets: {
           title: "sea-otter — scan --secrets",
           cmd: "sea-otter scan --secrets",
           lines: [
-            "<span class=\"term-cyan\">🔑 SecretLeakAuditor：敏感凭据与 API Key 深度隐私审计</span>",
-            "<span class=\"term-muted\">  • 扫描 JSON / YAML / .env / PEM 私钥与只读 SQLite 中的明文 Token 与 Key</span>",
-            "<span class=\"term-yellow\">  • 绝不回显明文值；清理前展示高危隐私告警并提示备份或安全抹除</span>"
+            "<span class=\"term-red\">🔑 正在执行敏感凭据与 API Key 深度隐私审计 (Secret Leak Warning)...</span>",
+            "",
+            "📦 <strong>OpenAI Codex CLI</strong> <span class=\"term-muted\">(codex)</span> -> <span class=\"term-yellow\">🟠 孤儿残留 (Orphaned)</span>",
+            "   • [<span class=\"term-magenta\">认证凭据</span>] <span class=\"term-yellow\">[L2 明确已卸载]</span> ~/.codex/auth.json <span class=\"term-red\">⚠️[高危隐私告警·明文凭据/Secret Included]</span>",
+            "     <span class=\"term-red\">↳ ⚠️ 隐私审计线索: auth.json (凭据文件·含敏感键: access_token) (清理前请先备份或安全抹除)</span>",
+            "",
+            "<span class=\"term-muted\">🛡️ 绝不回显明文凭据值；未传 --include-secrets 时清理默认安全跳过。</span>"
           ]
         },
         rollback: {
           title: "sea-otter — rollback",
           cmd: "sea-otter rollback --list",
           lines: [
-            "<span class=\"term-cyan\">⏪ 原子隔离区与一键无损回滚</span>",
-            "<span class=\"term-muted\">  • 归档目录：~/.Trash/AppSupport_Cleanup_&lt;timestamp&gt;/ + manifest.json (v1.2.0)</span>",
-            "<span class=\"term-green\">  • 支持重名消歧、冲突保护与 --force 恢复至原路径</span>"
+            "📦 隔离区共记录 1 次历史清理会话 <span class=\"term-muted\">(~/.Trash)</span>:",
+            "  • <span class=\"term-cyan\">cleanup_20261125_114500</span> <span class=\"term-green\">[可无损恢复]</span> · 3 项 (276.0 MB)",
+            "    <span class=\"term-muted\">隔离路径: ~/.Trash/AppSupport_Cleanup_20261125_114500</span>",
+            "",
+            "<span class=\"term-cyan\">⏪ 执行恢复: sea-otter rollback cleanup_20261125_114500 -y</span>",
+            "  <span class=\"term-green\">✔</span> ~/Library/Application Support/Skype -> <span class=\"term-muted\">已无损恢复至原路径 (manifest.json v1.2.0)</span>",
+            "<span class=\"term-green\">✨ 回滚完成! 成功恢复 3 项。</span>"
           ]
         }
-      };
-
-      var termTitle = document.getElementById("term-title");
-      var termCmd = document.getElementById("term-cmd");
-      var termOutput = document.getElementById("term-output");
-      var copyBtn = document.getElementById("copy-term-btn");
-      var activeCmd = modeData.scan.cmd;
-
-      function renderMode(key) {
-        var item = modeData[key] || modeData.scan;
-        activeCmd = item.cmd;
-        termTitle.textContent = item.title;
-        termCmd.textContent = "$ " + item.cmd;
-        termOutput.innerHTML = item.lines.map(function (line) {
-          return "<div class=\"term-line\">" + line + "</div>";
-        }).join("");
-      }
-
-      var modeTabs = document.querySelectorAll(".mode-pill");
-      modeTabs.forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          modeTabs.forEach(function (b) { b.setAttribute("aria-selected", "false"); });
-          btn.setAttribute("aria-selected", "true");
-          renderMode(btn.getAttribute("data-mode"));
-        });
-      });
-
-      copyBtn.addEventListener("click", function () {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(activeCmd).then(function () {
-            copyBtn.textContent = "已复制";
-            setTimeout(function () { copyBtn.textContent = "复制命令"; }, 1600);
-          });
-        }
-      });
-
-      renderMode("scan");
-
-      var installMap = {
+      },
+      installMap: {
         pip: {
           code: "# 使用 pip 安装到当前用户空间\npip install --user git+https://github.com/yourwayai/sea-otter.git\n\n# 或者使用 pipx 进行独立环境隔离安装\npipx install git+https://github.com/yourwayai/sea-otter.git",
-          note: "提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已加入系统 <code>PATH</code>。"
+          note: "提示：安装完成后，请确保 <code>~/.local/bin</code> 或 <code>~/Library/Python/3.x/bin</code> 已在您的系统 <code>PATH</code> 中。"
         },
         source: {
           code: "# 1. 克隆代码仓库\ngit clone https://github.com/yourwayai/sea-otter.git\ncd sea-otter\n\n# 2. 安装可编辑开发版本\npip install --user -e .\n\n# 3. 挂载到本地 PATH（可选，便于在任意目录执行）\nln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter",
@@ -1142,22 +498,8 @@ sea-otter about</code></pre>
           code: "git clone https://github.com/yourwayai/sea-otter.git\ncd sea-otter\n./sea-otter scan",
           note: "无需安装包管理器入口，克隆项目后直接运行根目录脚本即可开始体检。"
         }
-      };
-
-      var installCode = document.getElementById("install-code").querySelector("code");
-      var installNote = document.getElementById("install-note");
-      var segBtns = document.querySelectorAll(".seg-btn");
-
-      segBtns.forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          segBtns.forEach(function (b) { b.setAttribute("aria-selected", "false"); });
-          btn.setAttribute("aria-selected", "true");
-          var cfg = installMap[btn.getAttribute("data-install")];
-          installCode.textContent = cfg.code;
-          installNote.innerHTML = cfg.note;
-        });
-      });
-    })();
+      }
+    });
   </script>
 </body>
 </html>

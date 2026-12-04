@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sea-Otter — Precision Health Inspection & Cleanup for AI Coding Tools</title>
+  <meta name="description" content="DevSweep Engine · Clean your AI developer tools just like an otter grooms its fur.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+  </noscript>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <nav class="nav-bar" aria-label="Main navigation">
+    <div class="container nav-inner">
+      <a class="brand" href="#">
+        <img src="assets/logo.png" onerror="this.onerror=null;this.src='../assets/logo.png';" alt="Sea-Otter">
+        <span>Sea-Otter</span>
+      </a>
+      <div class="nav-links">
+        <a href="#demo">CLI Preview</a>
+        <a href="#why">Why Sea-Otter</a>
+        <a href="#capabilities">Capabilities</a>
+        <a href="#safety">Safety Matrix</a>
+        <a href="#install">Installation</a>
+      </div>
+      <div class="nav-actions">
+        <a class="lang-switch" href="index.html" lang="zh-CN">中文</a>
+        <a class="nav-cta" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="container">
+      <div class="hero-inner">
+        <div class="eyebrow">DevSweep Engine · Rule Schema v1.2</div>
+        <h1>Clean your AI developer tools<br>just like an otter grooms its fur</h1>
+        <p class="hero-lead">Precision health inspection and cleanup tool for next-gen AI coding assistants and Agent CLIs.</p>
+        <p class="hero-meta">v1.0.0 · 19 Curated Rules · Four-Tier Safety Matrix · MIT License</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#install">Install &amp; Quick Start</a>
+          <a class="btn btn-secondary" href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">View on GitHub</a>
+        </div>
+      </div>
+
+      <div class="hero-banner">
+        <img
+          src="assets/banner.jpg"
+          onerror="this.onerror=null;this.src='../assets/banner.jpg';"
+          alt="Sea-Otter Banner"
+        >
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="demo">
+      <div class="container">
+        <div class="section-header">
+          <h2>Interactive CLI Preview</h2>
+          <p class="section-desc">Use arrow keys or click tabs to inspect Sea-Otter modes. Protected paths are locked automatically, and cleanup defaults to read-only dry-run or atomic quarantine.</p>
+        </div>
+
+        <div class="terminal-wrap">
+          <div class="terminal-card" aria-label="Sea-Otter CLI output preview">
+            <div class="terminal-titlebar">
+              <div class="traffic-lights" aria-hidden="true">
+                <span class="dot dot-close"></span>
+                <span class="dot dot-min"></span>
+                <span class="dot dot-max"></span>
+              </div>
+              <span class="terminal-title" id="term-title">sea-otter — scan</span>
+              <button type="button" class="copy-btn" id="copy-term-btn" aria-live="polite">Copy command</button>
+            </div>
+            <div class="terminal-body" id="term-body">
+              <div class="term-cmd" id="term-cmd">$ sea-otter scan</div>
+              <div id="term-output"></div>
+            </div>
+            <div class="mode-pills" role="tablist" aria-label="CLI mode switcher">
+              <button type="button" class="mode-pill" role="tab" aria-selected="true" data-mode="scan">Full Scan</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="models">AI Models</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="slim">Slim Mode</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="ghosts">Root Ghosts</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="channels">Channels</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="associations">Associations</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="secrets">Secrets Audit</button>
+              <button type="button" class="mode-pill" role="tab" aria-selected="false" data-mode="rollback">Rollback</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="why">
+      <div class="container">
+        <div class="section-header">
+          <h2>Why Sea-Otter?</h2>
+          <p class="section-desc">Traditional Mac cleaners rely on an App Bundle-centric heuristic under <code>~/Library</code>, which breaks down against Claude Code, Codex, Cherry Studio, Cursor, Ollama, and modern Agent CLIs.</p>
+        </div>
+        <div class="problem-grid">
+          <article class="surface-card">
+            <h3>Hidden Dotfile Blindspots</h3>
+            <p>Databases, caches, and configs are scattered across hidden home directories like <code>~/.claude</code>, <code>~/.codex</code>, <code>~/.gemini</code>, and <code>~/.ollama</code>.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Silent On-Device AI Models &amp; Vectors</h3>
+            <p>Browsers silently pull 4.0 GB Gemini Nano (<code>OptGuideOnDeviceModel</code>), while Electron AI clients accumulate gigabytes of attachments and <code>IndexedDB</code> vector embeddings.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Root-Level Ghost Bugs &amp; Channel Islands</h3>
+            <p>Cross-platform bugs drop <code>(null)</code>, <code>default.store</code>, <code>.ACCC_Lock</code>, or empty skeleton trees into <code>~/Library/Application Support/</code> while stale preview channels linger.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Orphan Residuals &amp; Plaintext Secrets</h3>
+            <p>After uninstalling an app, SQLite histories, OAuth Refresh Tokens, and API keys remain exposed without sensitivity tagging or safe rollback.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Accidental Workspace Damage</h3>
+            <p>AI agents often create <code>.git</code> repositories or workspaces under user folders; conventional cleaners lack repository immunity guardrails.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="capabilities">
+      <div class="container">
+        <div class="section-header">
+          <h2>Key Capabilities</h2>
+          <p class="section-desc">Powered by v1.2 Architecture for on-device models, fine-grained slimming, root penetration, and lossless rollback.</p>
+        </div>
+        <div class="bento-grid">
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+            </div>
+            <h3>On-Device AI Model Engine</h3>
+            <p>Detects <code>.gguf</code>, <code>.safetensors</code>, <code>.onnx</code>, <code>.bin</code>, <code>.pt</code>, <code>.pth</code>, magic headers, and Chrome Gemini Nano to prune weights without touching user profiles.</p>
+            <div class="cap-spec">--models · AIModelScanner</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg>
+            </div>
+            <h3>Fine-Grained Slimming Mode</h3>
+            <p>Recursively expands <code>sub_targets</code> and <code>prunable</code> markers to trim attachments and vector indices while protecting core SQLite databases.</p>
+            <div class="cap-spec">--slim · Data/Files · IndexedDB</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            </div>
+            <h3>Root Orphan &amp; Ghost Scanner</h3>
+            <p>Scans root entries directly to catch <code>(null)</code> bug directories, legacy unpacked assets, misplaced CoreData files, dead locks, and &lt; 64KB skeleton dirs.</p>
+            <div class="cap-spec">--ghosts · RootOrphanScanner</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M6 21V9a9 9 0 0 0 9 9"/></svg>
+            </div>
+            <h3>Multi-Channel Redundancy</h3>
+            <p>Links Chrome, Edge, and VS Code channel families; flags Canary/Dev/Beta/Insiders channels inactive for &gt; 90 days while Stable is actively used.</p>
+            <div class="cap-spec">--channels · ChannelRedundancyScanner</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </div>
+            <h3>3-Tier Reverse Association</h3>
+            <p>Resolves decoupled app/folder names via Info.plist / Bundle ID lookup, curated signature DB (<code>Code</code> → VS Code), and 180-day idle heuristics.</p>
+            <div class="cap-spec">--associations · AssociationEngine</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
+            </div>
+            <h3>Deep Secret Leak Auditing</h3>
+            <p>Audits JSON, YAML, <code>.env</code>, PEM private keys, and read-only SQLite DBs for plaintext tokens and API keys without ever echoing raw values.</p>
+            <div class="cap-spec">--secrets · SecretLeakAuditor</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            </div>
+            <h3>Native Agentic MCP Server</h3>
+            <p>Zero-dependency MCP stdio server exposing <code>sea_otter_scan</code>, <code>sea_otter_clean</code> (confirmation guarded), and <code>sea_otter_rollback</code>.</p>
+            <div class="cap-spec">sea-otter-mcp · stdio</div>
+          </article>
+
+          <article class="surface-card">
+            <div class="cap-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+            </div>
+            <h3>Atomic Quarantine &amp; Rollback</h3>
+            <p>Archives cleaned items into <code>~/.Trash/AppSupport_Cleanup_&lt;timestamp&gt;/</code> with <code>manifest.json</code> (v1.2.0) for one-command restoration.</p>
+            <div class="cap-spec">sea-otter rollback · ~/.Trash</div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="safety">
+      <div class="container">
+        <div class="section-header">
+          <h2>Four-Tier Safety Risk Matrix</h2>
+          <p class="section-desc">For modern developers and AI storage governance, safety precedes everything.</p>
+        </div>
+
+        <div class="table-card">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Tier</th>
+                  <th>Definition</th>
+                  <th>Typical Targets</th>
+                  <th>Selection &amp; Cleanup Strategy</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="tier-badge tier-l1">L1 · Zero-Impact Junk</span></td>
+                  <td>Pure junk files, dead locks, cross-platform bug dirs, pure caches</td>
+                  <td><code>(null)</code> ghost dir, <code>default.store</code>, <code>.ACCC_Lock</code>, skeleton dirs, browser caches</td>
+                  <td><strong>Selected by default</strong>, archived safely</td>
+                </tr>
+                <tr>
+                  <td><span class="tier-badge tier-l2">L2 · Orphaned Apps</span></td>
+                  <td>Residual data from uninstalled apps or uninstalled stale channels</td>
+                  <td>Abandoned <code>Codex</code>, <code>Cursor</code>, uninstalled <code>Chrome Beta</code> channel data</td>
+                  <td><strong>Selected by default</strong>, isolated to quarantine</td>
+                </tr>
+                <tr>
+                  <td><span class="tier-badge tier-l3">L3 · In-Use Bloatware</span></td>
+                  <td>Active apps with bloated weights, attachments, or caches</td>
+                  <td>Chrome on-device LLMs (4 GB), Cherry Studio attachments/vectors, active caches</td>
+                  <td><strong>Unselected by default</strong>, requires explicit flag</td>
+                </tr>
+                <tr>
+                  <td><span class="tier-badge tier-l4">L4 · Protected System</span></td>
+                  <td>macOS critical databases, code workspaces, active processes</td>
+                  <td><code>com.apple.TCC</code>, <code>AddressBook</code>, <code>CloudDocs</code>, <code>.git</code> repos, running daemons</td>
+                  <td><strong>Hardcoded block</strong>, strictly forbidden to delete</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="rules-grid">
+          <article class="surface-card">
+            <h3>System Redline Vault</h3>
+            <p>Strictly blocks <code>com.apple.TCC</code>, <code>AddressBook</code>, <code>CallHistoryDB</code>, <code>CloudDocs</code>, <code>Keychain</code>, <code>com.apple.sharedfilelist</code>, <code>Safari</code>, <code>Mail</code>, and <code>Photos</code>.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Process &amp; Lock Guard</h3>
+            <p>Cross-references system process tables, background daemons, and <code>SingletonLock</code> files so running tools remain locked and protected.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Workspace Immunity</h3>
+            <p>Probes paths for <code>.git</code>, <code>.svn</code>, <code>.hg</code>, and <code>.obsidian</code>, and enforces <code>exclude_paths</code> to guarantee zero source-code loss.</p>
+          </article>
+          <article class="surface-card">
+            <h3>Quarantine &amp; Secret Audit</h3>
+            <p>Archives targets with <code>manifest.json</code> for lossless rollback; plaintext OAuth tokens and private keys are skipped unless explicitly authorized.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="install">
+      <div class="container">
+        <div class="section-header">
+          <h2>Installation &amp; CLI Usage</h2>
+          <p class="section-desc">Install directly via GitHub, clone in developer mode, or run directly from source without installing.</p>
+        </div>
+
+        <div class="install-center">
+          <div class="segmented-wrap" role="tablist" aria-label="Installation method">
+            <button type="button" class="seg-btn" role="tab" aria-selected="true" data-install="pip">Install via GitHub (Recommended)</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-install="source">Local Developer Install</button>
+            <button type="button" class="seg-btn" role="tab" aria-selected="false" data-install="zero">Zero-Install Run</button>
+          </div>
+        </div>
+
+        <div class="install-box">
+          <div class="code-block-wrap">
+            <button type="button" class="copy-btn code-copy-btn" aria-live="polite">Copy</button>
+            <pre class="code-panel" id="install-code"><code># Install to current user environment via pip
+pip install --user git+https://github.com/yourwayai/sea-otter.git
+
+# Or install in an isolated environment via pipx
+pipx install git+https://github.com/yourwayai/sea-otter.git</code></pre>
+          </div>
+          <p class="install-note" id="install-note">Note: Please make sure <code>~/.local/bin</code> is included in your system <code>PATH</code>.</p>
+        </div>
+
+        <div class="cli-grid">
+          <div class="surface-card">
+            <h3>CLI Inspection &amp; Cleanup</h3>
+            <div class="code-block-wrap">
+              <button type="button" class="copy-btn code-copy-btn" aria-live="polite">Copy</button>
+              <pre class="code-panel"><code># Health Inspection
+sea-otter scan
+sea-otter scan cursor codex google-chrome
+sea-otter scan --models
+sea-otter scan --slim
+sea-otter scan --ghosts
+sea-otter scan --channels
+sea-otter scan --associations
+sea-otter scan --secrets
+sea-otter scan --json
+
+# Dry-run Preview &amp; Safe Cleanup
+sea-otter clean --dry-run
+sea-otter clean cherry-studio --slim --dry-run
+sea-otter clean --models --dry-run
+sea-otter clean --ghosts --dry-run
+sea-otter clean --channels --dry-run
+sea-otter clean --associations --dry-run</code></pre>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <h3>Rollback, Validation &amp; MCP Server</h3>
+            <div class="code-block-wrap">
+              <button type="button" class="copy-btn code-copy-btn" aria-live="polite">Copy</button>
+              <pre class="code-panel"><code># Atomic Quarantine &amp; Lossless Rollback
+sea-otter rollback --list
+sea-otter rollback --dry-run
+sea-otter rollback
+
+# Rules Validation &amp; Project Info
+sea-otter rules list
+sea-otter rules validate
+sea-otter about</code></pre>
+            </div>
+            <div class="card-subtitle">MCP Client Config (Antigravity / Claude Code / Cursor)</div>
+            <div class="code-block-wrap">
+              <button type="button" class="copy-btn code-copy-btn" aria-live="polite">Copy</button>
+              <pre class="code-panel"><code>{
+  "mcpServers": {
+    "sea-otter": {
+      "command": "sea-otter-mcp"
+    }
+  }
+}</code></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <span>Sea-Otter (DevSweep Engine) · MIT License</span>
+      <a href="https://github.com/yourwayai/sea-otter" target="_blank" rel="noopener noreferrer">https://github.com/yourwayai/sea-otter</a>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+  <script>
+    window.initSeaOtterPage({
+      copyLabel: "Copy",
+      termCopyLabel: "Copy command",
+      copiedLabel: "Copied",
+      modeData: {
+        scan: {
+          title: "sea-otter — scan",
+          cmd: "sea-otter scan",
+          lines: [
+            "<span class=\"term-cyan\">🔍 Scanning AI developer tools and Agent CLI residuals...</span>",
+            "",
+            "📦 <strong>Hermes Agent</strong> <span class=\"term-muted\">(hermes)</span> -> <span class=\"term-blue\">🔵 Running (Protected)</span>",
+            "   <span class=\"term-muted\">Active process:</span> <span class=\"term-blue\">hermes_cli.main --profile default</span> <span class=\"term-yellow\">(🛡️ Safety lock engaged)</span>",
+            "   • [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-red\">[L4 Protected System]</span> ~/.hermes <span class=\"term-red\">⚠️[Running process protected]</span>",
+            "",
+            "📦 <strong>OpenAI Codex CLI</strong> <span class=\"term-muted\">(codex)</span> -> <span class=\"term-yellow\">🟠 Orphaned</span>",
+            "   • [<span class=\"term-magenta\">Credentials</span>] <span class=\"term-yellow\">[L2 Orphaned]</span> ~/.codex/auth.json <span class=\"term-red\">⚠️[Secret Included]</span>",
+            "",
+            "<span class=\"term-cyan\">📊 Safety Risk Matrix:</span> <span class=\"term-green\">🟢 L1 Safe</span> | <span class=\"term-yellow\">🟡 L2 Orphan</span> | <span class=\"term-yellow\">🟠 L3 In-Use</span> | <span class=\"term-red\">🔴 L4 Redline</span>"
+          ]
+        },
+        models: {
+          title: "sea-otter — scan --models",
+          cmd: "sea-otter scan --models",
+          lines: [
+            "<span class=\"term-cyan\">🧠 Scanning on-device AI models and local weights...</span>",
+            "",
+            "📦 <strong>Google Chrome</strong> <span class=\"term-muted\">(google-chrome)</span> -> <span class=\"term-green\">🟢 Installed</span>",
+            "   • [<span class=\"term-magenta\">Models</span>] <span class=\"term-yellow\">[L3 In-Use]</span> ~/Library/Application Support/Google/Chrome/*/OptGuideOnDeviceModel <span class=\"term-muted\">(4.0 GB)</span> <span class=\"term-cyan\">🧠[Model Weight (4.0 GB)]</span>",
+            "     <span class=\"term-muted\">↳ [Gemini Nano] Chrome Optimization Guide on-device LLM</span>",
+            "",
+            "📦 <strong>5ire AI Desktop</strong> <span class=\"term-muted\">(5ire)</span> -> <span class=\"term-yellow\">🟠 Orphaned</span>",
+            "   • [<span class=\"term-magenta\">Models</span>] <span class=\"term-yellow\">[L2 Orphaned]</span> ~/Library/Application Support/5ire/transformers-models <span class=\"term-muted\">(560.0 MB)</span> <span class=\"term-cyan\">🧠[BGE-M3]</span>"
+          ]
+        },
+        slim: {
+          title: "sea-otter — clean cherry-studio --slim --dry-run",
+          cmd: "sea-otter clean cherry-studio --slim --dry-run",
+          lines: [
+            "<span class=\"term-magenta\">✂️ [Slimming Mode]: Preserving configs &amp; core SQLite DBs; trimming attachments &amp; vectors</span>",
+            "<span class=\"term-muted\">🛡️ Core databases (cherrystudio.sqlite), prompts, and API keys are strictly protected.</span>",
+            "",
+            "  [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-yellow\">[L3 In-Use]</span> <span class=\"term-magenta\">📎[Attachments]</span> ~/Library/Application Support/CherryStudio/Data/Files <span class=\"term-muted\">(1.5 GB)</span>",
+            "  [<span class=\"term-magenta\">Models</span>] <span class=\"term-yellow\">[L3 In-Use]</span> <span class=\"term-cyan\">🧠[Vector Index (1.2 GB)]</span> ~/Library/Application Support/CherryStudio/IndexedDB <span class=\"term-muted\">(1.2 GB)</span>",
+            "",
+            "<span class=\"term-cyan\">🛡️ [Dry-run] Read-only simulation; zero filesystem changes made.</span>"
+          ]
+        },
+        ghosts: {
+          title: "sea-otter — scan --ghosts",
+          cmd: "sea-otter scan --ghosts",
+          lines: [
+            "<span class=\"term-green\">👻 Scanning root-level scattered files, ghost dirs, and empty skeletons...</span>",
+            "",
+            "📦 <strong>Root Orphans</strong> <span class=\"term-muted\">(root-orphans)</span> -> <span class=\"term-yellow\">🟠 Orphaned</span>",
+            "   • [<span class=\"term-magenta\">Ghost Bug</span>] <span class=\"term-green\">[L1 Safe]</span> ~/Library/Application Support/(null) <span class=\"term-green\">👻[Null Pointer Ghost]</span>",
+            "   • [<span class=\"term-magenta\">Dead Lock</span>] <span class=\"term-green\">[L1 Safe]</span> ~/Library/Application Support/.ACCC_Lock <span class=\"term-green\">🔒[Stale Lock]</span>",
+            "   • [<span class=\"term-magenta\">Scattered File</span>] <span class=\"term-green\">[L1 Safe]</span> ~/Library/Application Support/2052-TM10002069.png",
+            "   • [<span class=\"term-magenta\">Skeleton Dir</span>] <span class=\"term-green\">[L1 Safe]</span> ~/Library/Application Support/ProApps <span class=\"term-muted\">(&lt; 64 KB)</span>"
+          ]
+        },
+        channels: {
+          title: "sea-otter — scan --channels",
+          cmd: "sea-otter scan --channels",
+          lines: [
+            "<span class=\"term-yellow\">🏝️ Running multi-channel release redundancy cross-check...</span>",
+            "",
+            "📦 <strong>Channel Redundancy</strong> <span class=\"term-muted\">(channel-redundancy)</span> -> <span class=\"term-yellow\">🟠 Orphaned</span>",
+            "   <span class=\"term-cyan\">Evidence: Stable channel active: Microsoft Edge (&lt; 1 day ago)</span>",
+            "   • [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-yellow\">[L2 Orphan]</span> ~/Library/Application Support/Microsoft Edge Canary <span class=\"term-muted\">(212.0 MB)</span> <span class=\"term-yellow\">🏝️[CANARY &gt;90d inactive]</span>",
+            "   • [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-yellow\">[L2 Orphan]</span> ~/Library/Application Support/Microsoft Edge Dev <span class=\"term-muted\">(52.0 MB)</span> <span class=\"term-yellow\">🏝️[DEV &gt;90d inactive]</span>"
+          ]
+        },
+        associations: {
+          title: "sea-otter — scan --associations",
+          cmd: "sea-otter scan --associations",
+          lines: [
+            "<span class=\"term-cyan\">🔗 Running 3-tier reverse Association Engine for decoupled directories...</span>",
+            "",
+            "📦 <strong>Association Engine</strong> <span class=\"term-muted\">(orphan-associations)</span> -> <span class=\"term-yellow\">🟠 Orphaned</span>",
+            "   • [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-yellow\">[L2 Orphan]</span> ~/Library/Application Support/Skype <span class=\"term-muted\">(276.0 MB)</span> <span class=\"term-yellow\">🔗[Tier 2 Signature · Skype]</span>",
+            "   • [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-yellow\">[L2 Orphan]</span> ~/Library/Application Support/com.legacy.client <span class=\"term-cyan\">🔗[Tier 1 Info.plist]</span>",
+            "   • [<span class=\"term-magenta\">Data/History</span>] <span class=\"term-yellow\">[L2 Orphan]</span> ~/Library/Application Support/old_client <span class=\"term-yellow\">🕰️[Tier 3 Heuristic · &gt;180d idle]</span>"
+          ]
+        },
+        secrets: {
+          title: "sea-otter — scan --secrets",
+          cmd: "sea-otter scan --secrets",
+          lines: [
+            "<span class=\"term-red\">🔑 Running deep privacy audit for plaintext tokens and API keys...</span>",
+            "",
+            "📦 <strong>OpenAI Codex CLI</strong> <span class=\"term-muted\">(codex)</span> -> <span class=\"term-yellow\">🟠 Orphaned</span>",
+            "   • [<span class=\"term-magenta\">Credentials</span>] <span class=\"term-yellow\">[L2 Orphan]</span> ~/.codex/auth.json <span class=\"term-red\">⚠️[Secret Included]</span>",
+            "     <span class=\"term-red\">↳ ⚠️ Audit clue: auth.json (matched key: access_token) — back up or revoke before wipe</span>",
+            "",
+            "<span class=\"term-muted\">🛡️ Raw secret values are never printed; skipped by default unless --include-secrets is passed.</span>"
+          ]
+        },
+        rollback: {
+          title: "sea-otter — rollback",
+          cmd: "sea-otter rollback --list",
+          lines: [
+            "📦 Quarantine sessions found <span class=\"term-muted\">(~/.Trash)</span>:",
+            "  • <span class=\"term-cyan\">cleanup_20261125_114500</span> <span class=\"term-green\">[Restorable]</span> · 3 items (276.0 MB)",
+            "    <span class=\"term-muted\">Path: ~/.Trash/AppSupport_Cleanup_20261125_114500</span>",
+            "",
+            "<span class=\"term-cyan\">⏪ Restoring: sea-otter rollback cleanup_20261125_114500 -y</span>",
+            "  <span class=\"term-green\">✔</span> ~/Library/Application Support/Skype -> <span class=\"term-muted\">Restored losslessly (manifest.json v1.2.0)</span>"
+          ]
+        }
+      },
+      installMap: {
+        pip: {
+          code: "# Install to current user environment via pip\npip install --user git+https://github.com/yourwayai/sea-otter.git\n\n# Or install in an isolated environment via pipx\npipx install git+https://github.com/yourwayai/sea-otter.git",
+          note: "Note: Please make sure <code>~/.local/bin</code> is included in your system <code>PATH</code>."
+        },
+        source: {
+          code: "git clone https://github.com/yourwayai/sea-otter.git\ncd sea-otter\npip install --user -e .\nln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter",
+          note: "Ideal for local debugging or contributing new rules; run <code>sea-otter rules validate</code> before submitting a PR."
+        },
+        zero: {
+          code: "git clone https://github.com/yourwayai/sea-otter.git\ncd sea-otter\n./sea-otter scan",
+          note: "Run directly from source without installing."
+        }
+      }
+    });
+  </script>
+</body>
+</html>
