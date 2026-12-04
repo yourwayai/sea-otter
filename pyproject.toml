@@ -47,8 +47,8 @@ sea-otter = "sea_otter.cli:main"
 sea-otter-mcp = "sea_otter.mcp_server:main"
 
 [project.urls]
-Homepage = "https://github.com/milong/sea-otter"
-Repository = "https://github.com/milong/sea-otter"
+Homepage = "https://sea-otter.dev.tc/"
+Repository = "https://github.com/yourwayai/sea-otter"
 
 [tool.setuptools.packages.find]
 where = ["."]

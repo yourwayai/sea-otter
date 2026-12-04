@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://sea-otter.dev.tc/sitemap.xml

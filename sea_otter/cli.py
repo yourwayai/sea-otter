@@ -657,6 +657,7 @@ Codex, Cursor, Windsurf, Trae, Ollama 等）。但传统清理软件（如 Clean
   • 版本号:   {c("v1.0.0 (Rule Schema v1.1)", BOLD)}
   • 开发者:   {c("YourWay AI & Sea-Otter Contributors", C)}
   • 开源协议: {c("MIT License", G)}
+  • 官方网站: {c("https://sea-otter.dev.tc/", C)}
   • 官方仓库: {c("https://github.com/yourwayai/sea-otter", C)}
 {c("─" * 60, DIM)}
 """

@@ -8,7 +8,7 @@ class SeaOtter < Formula
   include Language::Python::Virtualenv
 
   desc "Fine-grained cleanup & telemetry tool for AI coding IDEs and CLI agents"
-  homepage "https://github.com/yourwayai/sea-otter"
+  homepage "https://sea-otter.dev.tc/"
   url "https://github.com/yourwayai/sea-otter/archive/refs/tags/v1.0.0.tar.gz"
   sha256 "REPLACE_WITH_TAG_TARBALL_SHA256"
   license "MIT"
