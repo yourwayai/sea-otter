@@ -27,16 +27,19 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install pyyaml build twine
+          pip install -e . --no-deps
 
       - name: Verify rules sync, schema & unit tests
         run: |
           diff -rq rules sea_otter/rules
           diff -rq schema sea_otter/schema
-          python -m sea_otter.cli rules validate
+          sea-otter rules validate
           python tests/test_suite.py -v
 
       - name: Build sdist and wheel
-        run: python -m build
+        run: |
+          rm -rf dist
+          python -m build
 
       - name: Check distribution metadata with twine
         run: twine check dist/*
