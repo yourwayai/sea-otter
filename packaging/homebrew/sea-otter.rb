@@ -10,7 +10,7 @@ class SeaOtter < Formula
   desc "Fine-grained cleanup & telemetry tool for AI coding IDEs and CLI agents"
   homepage "https://sea-otter.dev.tc/"
   url "https://github.com/yourwayai/sea-otter/archive/refs/tags/v1.0.0.tar.gz"
-  sha256 "REPLACE_WITH_TAG_TARBALL_SHA256"
+  sha256 "7c8b6b00f3a4e0844f9247008242511b4c728b868345470592a206ab98ff7ce4"
   license "MIT"
 
   depends_on "python@3.11"
