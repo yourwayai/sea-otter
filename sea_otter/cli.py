@@ -654,7 +654,7 @@ Codex, Cursor, Windsurf, Trae, Ollama 等）。但传统清理软件（如 Clean
   • {c("敏感凭据高危警示", BOLD)}：自动标记包含 API Key / 访问令牌的敏感文件，默认清理时自动跳过。
 
 {c("📌 项目元信息：", BOLD, W)}
-  • 版本号:   {c("v1.0.0 (Rule Schema v1.1)", BOLD)}
+  • 版本号:   {c("v1.0.0 (Rule Schema v1.2)", BOLD)}
   • 开发者:   {c("YourWay AI & Sea-Otter Contributors", C)}
   • 开源协议: {c("MIT License", G)}
   • 官方网站: {c("https://sea-otter.dev.tc/", C)}
