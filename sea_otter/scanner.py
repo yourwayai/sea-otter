@@ -333,7 +333,7 @@ class AIModelScanner:
         return False, None
 
     @classmethod
-    def _inspect_chrome_optguide(cls, dirpath: str) -> Optional[tuple[str, str]]:
+    def _inspect_chrome_optguide(cls, dirpath: str) -> Optional[Tuple[str, str]]:
         """检测 Chrome Optimization Guide 端侧 Gemini Nano 模型"""
         if "optguideondevicemodel" in dirpath.lower():
             # 基于 os.scandir 浅层查找子目录中的 manifest.json
