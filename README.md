@@ -48,7 +48,7 @@
 - 🏝️ **多通道发布孤岛交叉检测 (`ChannelRedundancyScanner`, `--channels`)**：自动关联 Chrome / Edge / VS Code 家族矩阵，当正式版近期高频活跃而测试通道（Canary / Dev / Beta / Insiders）超过 **90 天**未启动时，提示一键安全清理。
 - 🔗 **三级反向映射孤儿探测 (`AssociationEngine`, `--associations`)**：通过 `Info.plist` / `CFBundleIdentifier` 反查、高频脱节特征字典（如 `Code` → VS Code、`com.openai.chat` → ChatGPT）及 **180 天**无进程访问启发式推导，精准捕获已卸载历史应用残留。
 - 🔑 **敏感凭据深度隐私审计 (`SecretLeakAuditor`, `--secrets`)**：深度扫描 JSON / YAML / `.env` / PEM 私钥与只读 SQLite 中的明文 `access_token`、`api_key`、`secret`、`private_key`（绝不回显明文值），终端展示高危隐私告警并在清理前提示备份或安全抹除。
-- 🤖 **原生 Agentic MCP Server (`sea-otter-mcp`)**：零依赖实现标准 Model Context Protocol (stdio)，向 Antigravity、Claude Code、Cursor 等 Agent 暴露 `sea_otter_scan`、`sea_otter_clean`（强制 dry-run 预览与二次确认）与 `sea_otter_rollback` 工具。
+- 🤖 **原生 Agentic MCP Server (`sea-otter-mcp`)**：不依赖任何第三方 MCP SDK，仅用标准库实现 JSON-RPC 2.0 over stdio，向 Antigravity、Claude Code、Cursor 等 Agent 暴露 `sea_otter_scan`、`sea_otter_clean`（强制 dry-run 预览与二次确认）与 `sea_otter_rollback` 工具。
 - ⏪ **原子隔离区与一键无损回滚 (`sea-otter rollback`)**：清理时自动在 `~/.Trash/AppSupport_Cleanup_<timestamp>/` 建立隔离目录并生成标准 `manifest.json`（v1.2.0），支持重名消歧、冲突保护与按会话一键无损恢复。
 
 ---
@@ -124,16 +124,31 @@ sea-otter/
 │   └── todo-roadmap.md          # 演进路线图与迭代看板
 ├── sea_otter/                   # 核心 Python 引擎 (含内置 rules/ 与 schema/ 同步副本)
 │   ├── safety.py                # 四级安全防护矩阵与系统红线库
-│   ├── scanner.py               # RuleScanner / AIModelScanner / SecretLeakAuditor / RootOrphanScanner / ChannelRedundancyScanner / AssociationEngine
+│   ├── service.py               # CLI / MCP 共用的扫描与清理编排服务层
+│   ├── scanner/                 # 扫描引擎子包（按专项拆分）
+│   │   ├── common.py            # os.scandir 并发路径统计工具
+│   │   ├── models.py            # TargetMatch / ToolScanReport 数据模型
+│   │   ├── ai_models.py         # AIModelScanner 端侧大模型识别
+│   │   ├── secrets.py           # SecretLeakAuditor 敏感凭据审计
+│   │   ├── orphans.py           # RootOrphanScanner 根目录散落/幽灵探测
+│   │   ├── channels.py          # ChannelRedundancyScanner 多通道孤岛检测
+│   │   ├── associations.py      # AssociationEngine 三级反向映射引擎
+│   │   └── rules.py             # RuleScanner 规则驱动扫描器
 │   ├── cleaner.py               # SafeCleaner 与 QuarantineManager (原子隔离与无损回滚)
 │   ├── validator.py             # Rule Schema v1.2 零依赖深度校验器
 │   ├── mcp_server.py            # 原生 Agentic MCP Server (JSON-RPC 2.0 over stdio)
 │   ├── ui.py                    # 终端视觉与多维状态/风险/模型/幽灵/通道徽标
 │   └── cli.py                   # 命令行交互与子命令调度
-├── tests/
-│   └── test_suite.py            # 自动化单元测试套件 (67 项全覆盖)
-├── pyproject.toml
-├── setup.py
+├── tests/                       # 按模块拆分的单元测试套件 (80 项)
+│   ├── test_suite.py            # 统一聚合入口 (python3 tests/test_suite.py)
+│   ├── test_rules_and_schema.py # 规则库与 Rule Schema v1.2 校验
+│   ├── test_safety.py           # 安全防线、红线库与工作区免疫
+│   ├── test_service.py          # 编排服务层 (模式解析与候选筛选)
+│   ├── test_scanner.py          # 各专项扫描器与性能测试
+│   ├── test_cleaner.py          # 清理、隔离区与回滚测试
+│   ├── test_cli.py              # CLI 端到端测试
+│   └── test_mcp.py              # MCP Server 协议测试
+├── pyproject.toml               # 唯一包元数据源 (PEP 517/621)
 ├── .gitignore
 ├── README.md
 └── README_EN.md

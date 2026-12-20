@@ -39,7 +39,7 @@
 ### [x] Task 01: 端侧大模型与权重专项识别引擎 (AIModelScanner)
 * **痛点/价值**：以 Google Chrome 为代表的现代软件会静默拉取 4GB 的端侧大模型（`OptGuideOnDeviceModel` / Gemini Nano），Ollama、Jan、Cherry Studio 也会下载海量权重（`.gguf`、`.safetensors`），传统清理工具对此完全失明。
 * **涉及模块**：
-  * `sea_otter/scanner.py`（实现 `AIModelScanner`，支持 `.gguf`, `.safetensors`, `.onnx`, `.bin`, `.pt`, `GGUF` Magic Header 嗅探与 Chrome Optimization Guide 解析）
+  * `sea_otter/scanner/ai_models.py`（实现 `AIModelScanner`，支持 `.gguf`, `.safetensors`, `.onnx`, `.bin`, `.pt`, `GGUF` Magic Header 嗅探与 Chrome Optimization Guide 解析）
   * `rules/google-chrome.yaml` / `sea_otter/rules/google-chrome.yaml`（新增 Chrome 端侧模型与缓存规则，严密排除 `Default/` 与 `Profile *` 用户目录）
   * `sea_otter/ui.py`（增加 `get_model_badge` 视觉标签 `🧠[本地模型权重 (4.0 GB)]`）
   * `sea_otter/cli.py`（支持 `scan -m / --models` 与 `clean --models` 专项扫描与修剪模式）
@@ -56,7 +56,7 @@
 * **痛点/价值**：Electron 类 AI 客户端（如 Cherry Studio）呈现“二进制附件 + 向量嵌入”双重膨胀，用户往往只想清理海量临时图片/PDF 会话附件（`Data/` 1.5GB）或过期的向量数据库（`IndexedDB/` 1.2GB），而希望保留助手 Prompt 预设与核心对话文本。
 * **涉及模块**：
   * `rules/cherry-studio.yaml` / `sea_otter/rules/cherry-studio.yaml`（将单一工作区细分拆解为会话大附件、向量嵌入库、知识库文档与渲染缓存）
-  * `sea_otter/scanner.py`（`TargetMatch` 扩充 `prunable`、`sub_target_of`、`regenerable` 属性，支持嵌套 `sub_targets` 递归解析与去重）
+  * `sea_otter/scanner/models.py`（`TargetMatch` 扩充 `prunable`、`sub_target_of`、`regenerable` 属性，支持嵌套 `sub_targets` 递归解析与去重）
   * `sea_otter/safety.py`（安全防线增强通配符排除检查，保护父目录不被误删）
   * `sea_otter/ui.py`（新增 `get_prunable_badge` 标识 `📎[会话大附件]`、`🛠️[运行时组件]` 与 `✂️[可减负]`）
   * `sea_otter/cli.py`（新增 `clean -s / --slim` 安全减负模式，自动放行 L3 减负项同时硬隔离核心数据库）
@@ -89,7 +89,7 @@
 ### [x] Task 04: 跨平台代码 Bug 与根目录散落探测引擎 (RootOrphanScanner)
 * **痛点/价值**：传统清理软件假设“软件一定会规矩地把文件写在二级子目录”。现实中，跨平台代码 Bug 经常在 `~/Library/Application Support/` 直属根节点生成 `(null)` 幽灵目录、10 年前解包的中文引导图（`2052-TM1000*.png`）、死锁标记（`.ACCC_Lock`）与骨架空目录（`ProApps`）。
 * **涉及模块**：
-  * `sea_otter/scanner.py`（实现 `RootOrphanScanner` 与 `ghost_rules.root_patterns` 联动探测）
+  * `sea_otter/scanner/orphans.py`（实现 `RootOrphanScanner` 与 `ghost_rules.root_patterns` 联动探测）
   * `sea_otter/safety.py`（增强 `L1_SAFE` 幽灵/散落模式判定）
   * `sea_otter/ui.py`（新增 `get_ghost_badge` 与幽灵/骨架/死锁/散落分类标签）
   * `sea_otter/cli.py`（新增 `scan -g / --ghosts` 与 `clean -g / --ghosts` 专项模式）
@@ -104,7 +104,7 @@
 ### [x] Task 05: 浏览器与 IDE 多通道发布孤岛检测引擎 (ChannelRedundancyScanner)
 * **痛点/价值**：开发者常并存安装前沿测试版（Canary / Dev / Beta）与正式版（Stable）。当用户已稳定在正式版时，测试通道往往长期滞留数百兆无用缓存。
 * **涉及模块**：
-  * `sea_otter/scanner.py`（实现 `ChannelRedundancyScanner` 多通道矩阵合并与 90 天活跃度交叉仲裁）
+  * `sea_otter/scanner/channels.py`（实现 `ChannelRedundancyScanner` 多通道矩阵合并与 90 天活跃度交叉仲裁）
   * `rules/microsoft-edge.yaml` & `sea_otter/rules/microsoft-edge.yaml`（新增 Edge 全通道与端侧模型规则）
   * `rules/google-chrome.yaml` & `sea_otter/rules/google-chrome.yaml`（补全 Canary / Beta / Dev 通道矩阵）
   * `sea_otter/ui.py` & `sea_otter/cli.py`（新增 `🏝️[停用测试通道]` 徽标与 `scan/clean -C --channels` 模式）
@@ -119,7 +119,7 @@
 * **痛点/价值**：直接调用系统删除操作即使放入废纸篓，在面对上百个散落文件时也很难定位和精准恢复。必须实现带元数据清单的原子归档。
 * **涉及模块**：
   * `sea_otter/cleaner.py`（实现 `QuarantineManager` 与 `SafeCleaner` 时间戳隔离归档、`manifest.json` 原子写入及防穿越回滚）
-  * `sea_otter/scanner.py`（`TargetMatch` 补充 `tool_id` / `tool_name` 归属元数据）
+  * `sea_otter/scanner/models.py`（`TargetMatch` 补充 `tool_id` / `tool_name` 归属元数据）
   * `sea_otter/cli.py`（新增 `rollback [session_id]`、`--list`、`--dry-run`、`--force`、`-y` 与 `--json` 子命令）
 * **验收结果**：
   1. ✅ 清理时自动在 `~/.Trash/AppSupport_Cleanup_<timestamp>/` 建立隔离目录（支持重名文件自动消歧）；
@@ -147,7 +147,7 @@
 ### [x] Task 08: 应用名与路径脱节的三级反向映射引擎 (Association Engine)
 * **痛点/价值**：解决“应用叫 VS Code，目录叫 Code；应用叫 ChatGPT，目录叫 com.openai.chat”导致的 79+ 款已卸载历史应用漏报难题。
 * **涉及模块**：
-  * `sea_otter/scanner.py`（实现 `AssociationEngine` 三级反向映射引擎，并接入 `RuleScanner.scan_all` 与去重）
+  * `sea_otter/scanner/associations.py`（实现 `AssociationEngine` 三级反向映射引擎，并接入 `RuleScanner.scan_all` 与去重）
   * `sea_otter/ui.py` & `sea_otter/cli.py`（新增 `get_association_badge` 与 `scan/clean -A --associations` 专项模式）
 * **验收结果**：
   1. ✅ 一级：通过目录下 `Info.plist` / `CFBundleIdentifier` 及辅助启动器前缀回溯反查本地应用；
@@ -160,7 +160,7 @@
 ### [x] Task 09: 敏感凭据与 API Key 深度隐私审计 (Secret Leak Warning)
 * **痛点/价值**：废弃应用残留的 SQLite 或 JSON 文件中常保存有明文 OAuth Token 或 API Key（如 WorkBuddy 残留明文 Token），存在本地信息泄露隐患。
 * **涉及模块**：
-  * `sea_otter/scanner.py`（实现 `SecretLeakAuditor`，支持文件名模式、JSON/YAML/ENV 敏感键与 SQLite 只读 URI 审计及脱敏输出）
+  * `sea_otter/scanner/secrets.py`（实现 `SecretLeakAuditor`，支持文件名模式、JSON/YAML/ENV 敏感键与 SQLite 只读 URI 审计及脱敏输出）
   * `sea_otter/safety.py`（保持已卸载孤儿含凭据目录归属 `L2_ORPHAN` 同时默认不勾选保护）
   * `sea_otter/ui.py` & `sea_otter/cli.py`（新增 `get_secret_badge` 高危隐私告警标志、`scan -S --secrets` 专项模式与清理前备份/抹除提示）
 * **验收结果**：
@@ -174,7 +174,7 @@
 * **痛点/价值**：现代开发者通过自然语言直接在 Antigravity、Claude Code、Cursor 中与 AI 协作，工具应具备原生 Agentic 能力。
 * **涉及模块**：
   * `sea_otter/mcp_server.py`（零依赖实现标准 MCP JSON-RPC 2.0 over stdio 服务端）
-  * `pyproject.toml` & `setup.py`（暴露 `sea-otter-mcp` 命令入口）
+  * `pyproject.toml`（PEP 621 统一元数据，暴露 `sea-otter-mcp` 命令入口）
 * **验收结果**：
   1. ✅ 符合标准 Model Context Protocol (MCP) 规范（支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call` 及换行/`Content-Length` 双传输帧）；
   2. ✅ 暴露 `sea_otter_scan`、`sea_otter_clean`、`sea_otter_rollback` 工具给 AI Agent 调用；
@@ -186,7 +186,7 @@
 ### [x] Task 11: 扫描并发与 I/O 性能优化
 * **痛点/价值**：当用户目录中存在大量深度目录或海量小文件时，单线程扫描会产生可感知的 I/O 阻塞。
 * **涉及模块**：
-  * `sea_otter/scanner.py`（全面以 `os.scandir` 替代 `os.walk`、工作窃取并发体积统计、单次进程/应用索引快照、只读无锁 `immutable=1` SQLite 审计与 `ThreadPoolExecutor` 并发调度）
+  * `sea_otter/scanner/common.py` 与 `rules.py`（全面以 `os.scandir` 替代 `os.walk`、工作窃取并发体积统计、单次进程/应用索引快照、只读无锁 `immutable=1` SQLite 审计与 `ThreadPoolExecutor` 并发调度）
 * **验收结果**：
   1. ✅ 使用轻量高效的 `os.scandir` 全面替代全部 5 处 `os.walk`（`sea_otter/` 目录已零 `os.walk` 残留）；
   2. ✅ 引入 `concurrent.futures.ThreadPoolExecutor` 并行执行全盘规则与三大穿透引擎扫描，并保证确定性报告顺序与线程安全；

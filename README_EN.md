@@ -121,15 +121,31 @@ sea-otter/
 │   └── todo-roadmap.md
 ├── sea_otter/                   # Python package engine (includes synced rules/ & schema/)
 │   ├── safety.py                # Four-Tier Safety Matrix & System Redline Vault
-│   ├── scanner.py               # RuleScanner / AIModelScanner / SecretLeakAuditor / RootOrphanScanner / ChannelRedundancyScanner / AssociationEngine
+│   ├── service.py               # Shared scan/clean orchestration for CLI & MCP
+│   ├── scanner/                 # Scanner subpackage (one module per specialty)
+│   │   ├── common.py            # Concurrent os.scandir size/count helpers
+│   │   ├── models.py            # TargetMatch / ToolScanReport models
+│   │   ├── ai_models.py         # AIModelScanner (on-device model detection)
+│   │   ├── secrets.py           # SecretLeakAuditor (credential auditing)
+│   │   ├── orphans.py           # RootOrphanScanner (root-level ghosts)
+│   │   ├── channels.py          # ChannelRedundancyScanner (release channels)
+│   │   ├── associations.py      # AssociationEngine (reverse association)
+│   │   └── rules.py             # RuleScanner (rule-driven scanner)
 │   ├── cleaner.py               # SafeCleaner & QuarantineManager (atomic archive & rollback)
 │   ├── validator.py             # Zero-dependency Rule Schema v1.2 validator
 │   ├── mcp_server.py            # Native Agentic MCP Server (JSON-RPC 2.0 over stdio)
 │   ├── ui.py                    # Terminal formatting & badges
 │   └── cli.py                   # CLI dispatcher & interactive console
-├── tests/
-│   └── test_suite.py            # Automated unit test suite (67 tests)
-├── pyproject.toml               # PEP 517 / 621 package metadata
+├── tests/                       # Modular unit test suite (80 tests)
+│   ├── test_suite.py            # Aggregated entry point (python3 tests/test_suite.py)
+│   ├── test_rules_and_schema.py # Rules & Rule Schema v1.2 validation
+│   ├── test_safety.py           # Safety guard, redline vault & workspace immunity
+│   ├── test_service.py          # Orchestration service (mode resolution & selection)
+│   ├── test_scanner.py          # Specialty scanners & performance tests
+│   ├── test_cleaner.py          # Cleaner, quarantine & rollback tests
+│   ├── test_cli.py              # CLI end-to-end tests
+│   └── test_mcp.py              # MCP server protocol tests
+├── pyproject.toml               # Single source of package metadata (PEP 517/621)
 ├── README.md                    # Chinese Documentation
 └── README_EN.md                 # English Documentation
 ```
