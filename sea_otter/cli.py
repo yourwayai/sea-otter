@@ -7,15 +7,14 @@ import json
 import argparse
 from typing import List
 
-from sea_otter.scanner import (
-    RuleScanner,
-    RootOrphanScanner,
-    ChannelRedundancyScanner,
-    AssociationEngine,
-    TargetMatch,
+from sea_otter.scanner import RuleScanner, TargetMatch
+from sea_otter.service import (
+    resolve_clean_mode,
+    resolve_scan_mode,
+    run_reports_for_mode,
+    select_clean_candidates,
 )
 from sea_otter.cleaner import SafeCleaner, QuarantineManager
-from sea_otter.safety import RiskLevel
 from sea_otter.validator import validate_rule_schema_v12
 from sea_otter.ui import (
     c, Color, format_size, print_banner, get_status_badge, get_risk_badge,
@@ -36,64 +35,15 @@ def cmd_scan(args, scanner: RuleScanner):
     only_associations = getattr(args, "associations", False)
     only_secrets = getattr(args, "secrets", False)
 
-    if only_ghosts and not tools_filter:
-        ghost_rules = [r for r in scanner.load_rules() if "ghost_rules" in r]
-        reports = [scanner.scan_tool(r) for r in ghost_rules]
-        reports.append(RootOrphanScanner().scan())
-    elif only_channels and not tools_filter:
-        all_rules = scanner.load_rules()
-        reports = [ChannelRedundancyScanner(rules=all_rules, use_builtin_defaults=True).scan()]
-    elif only_associations and not tools_filter:
-        all_rules = scanner.load_rules()
-        reports = [AssociationEngine(rules=all_rules).scan()]
-    else:
-        reports = scanner.scan_all(filter_ids=tools_filter)
-    if only_models:
-        for r in reports:
-            r.targets = [t for t in r.targets if t.is_model_weight or t.category == "ai_models"]
-            r.total_size_bytes = sum(t.size_bytes for t in r.targets)
-            r.safe_size_bytes = sum(t.size_bytes for t in r.targets if t.is_safe)
-            r.model_weight_size_bytes = sum(t.size_bytes for t in r.targets if t.is_model_weight)
-    elif only_slim:
-        for r in reports:
-            r.targets = [
-                t for t in r.targets
-                if (t.prunable or t.is_model_weight or t.category in ["caches", "ai_models"]
-                    or "files" in t.resolved_path.lower() or "knowledgebase" in t.resolved_path.lower()
-                    or "indexeddb" in t.resolved_path.lower())
-                and t.category not in ["credentials", "configs"] and not t.contains_secrets
-                and not any(t.resolved_path.lower().endswith(ext) for ext in [".sqlite", ".sqlite3", ".db", ".plist"])
-            ]
-            r.total_size_bytes = sum(t.size_bytes for t in r.targets)
-            r.safe_size_bytes = sum(t.size_bytes for t in r.targets if t.is_safe)
-            r.model_weight_size_bytes = sum(t.size_bytes for t in r.targets if t.is_model_weight)
-    elif only_ghosts:
-        for r in reports:
-            r.targets = [
-                t for t in r.targets
-                if t.ghost_type is not None or t.category in ["ghost", "skeleton", "locks", "temp_images"]
-            ]
-            r.total_size_bytes = sum(t.size_bytes for t in r.targets)
-            r.safe_size_bytes = sum(t.size_bytes for t in r.targets if t.is_safe)
-            r.model_weight_size_bytes = 0
-    elif only_channels:
-        for r in reports:
-            r.targets = [t for t in r.targets if t.channel_name is not None]
-            r.total_size_bytes = sum(t.size_bytes for t in r.targets)
-            r.safe_size_bytes = sum(t.size_bytes for t in r.targets if t.is_safe)
-            r.model_weight_size_bytes = 0
-    elif only_associations:
-        for r in reports:
-            r.targets = [t for t in r.targets if t.association_tier is not None]
-            r.total_size_bytes = sum(t.size_bytes for t in r.targets)
-            r.safe_size_bytes = sum(t.size_bytes for t in r.targets if t.is_safe)
-            r.model_weight_size_bytes = 0
-    elif only_secrets:
-        for r in reports:
-            r.targets = [t for t in r.targets if t.contains_secrets]
-            r.total_size_bytes = sum(t.size_bytes for t in r.targets)
-            r.safe_size_bytes = sum(t.size_bytes for t in r.targets if t.is_safe)
-            r.model_weight_size_bytes = 0
+    scan_mode = resolve_scan_mode(
+        models=only_models,
+        slim=only_slim,
+        ghosts=only_ghosts,
+        channels=only_channels,
+        associations=only_associations,
+        secrets=only_secrets,
+    )
+    reports = run_reports_for_mode(scanner, tools_filter, scan_mode)
 
     if args.json:
         # JSON 格式输出，方便集成外部工具 (如 Raycast 插件)
@@ -259,26 +209,20 @@ def cmd_clean(args, scanner: RuleScanner):
     only_channels = getattr(args, "channels", False)
     only_associations = getattr(args, "associations", False)
 
-    if only_ghosts and not tools_filter:
-        ghost_rules = [r for r in scanner.load_rules() if "ghost_rules" in r]
-        reports = [scanner.scan_tool(r) for r in ghost_rules]
-        reports.append(RootOrphanScanner().scan())
-    elif only_channels and not tools_filter:
-        all_rules = scanner.load_rules()
-        reports = [ChannelRedundancyScanner(rules=all_rules, use_builtin_defaults=True).scan()]
-    elif only_associations and not tools_filter:
-        all_rules = scanner.load_rules()
-        reports = [AssociationEngine(rules=all_rules).scan()]
-    else:
-        reports = scanner.scan_all(filter_ids=tools_filter)
+    clean_mode = resolve_clean_mode(
+        models=only_models,
+        slim=slim_mode,
+        ghosts=only_ghosts,
+        channels=only_channels,
+        associations=only_associations,
+    )
+    reports = run_reports_for_mode(scanner, tools_filter, "all" if clean_mode == "default" else clean_mode)
 
     categories_filter = None
     if args.category:
         categories_filter = [c.strip() for c in args.category.split(",") if c.strip()]
 
     include_l3 = getattr(args, "include_l3", False)
-    if only_models or slim_mode or only_channels:
-        include_l3 = True
 
     if slim_mode:
         print(c("✂️ [安全减负模式 (Slimming Mode)]：保留主配置与核心对话，专注释放会话大附件、过期向量嵌入库与各类缓存", Color.BOLD, Color.BRIGHT_MAGENTA))
@@ -294,76 +238,18 @@ def cmd_clean(args, scanner: RuleScanner):
         print(c("🔗 [三级反向映射孤儿清理模式]：专项清理通过 Plist / 特征字典 / 启发式推导确认的已卸载应用残留", Color.BOLD, Color.BRIGHT_CYAN))
         print()
 
-    # 筛选待清理目标
-    candidates: List[TargetMatch] = []
-    skipped_secrets_count = 0
-    skipped_unsafe_count = 0
-    skipped_l3_count = 0
-    skipped_l3_bytes = 0
-
-    for r in reports:
-        for t in r.targets:
-            if not t.tool_id:
-                t.tool_id = r.tool_id
-            if not t.tool_name:
-                t.tool_name = r.name
-            if categories_filter and t.category not in categories_filter:
-                continue
-
-            # 专项模型过滤
-            if only_models and not t.is_model_weight and t.category != "ai_models":
-                continue
-
-            # 专项幽灵/根目录散落过滤
-            if only_ghosts and t.ghost_type is None and t.category not in ["ghost", "skeleton", "locks", "temp_images"]:
-                continue
-
-            # 专项多通道测试孤岛过滤
-            if only_channels and t.channel_name is None:
-                continue
-
-            # 专项三级反向映射孤儿过滤
-            if only_associations and t.association_tier is None:
-                continue
-
-            # 专项安全减负模式过滤
-            if slim_mode:
-                # 排除敏感凭据与配置文件
-                if t.category in ["credentials", "configs"] or t.contains_secrets:
-                    continue
-                # 排除核心数据库文件
-                if any(t.resolved_path.lower().endswith(ext) for ext in [".sqlite", ".sqlite3", ".db", ".plist"]):
-                    continue
-                # 判定是否属于减负项 (纯缓存、本地模型/向量库、标记为 prunable 或会话附件/工具链)
-                is_slim = (
-                    t.prunable
-                    or t.is_model_weight
-                    or t.category in ["caches", "ai_models"]
-                    or "files" in t.resolved_path.lower()
-                    or "knowledgebase" in t.resolved_path.lower()
-                    or "indexeddb" in t.resolved_path.lower()
-                    or "toolchain" in t.resolved_path.lower()
-                )
-                if not is_slim:
-                    continue
-
-            # 1. 绝对系统红线或被安全防线拦截的目标，绝对阻断 (L4: Protected System)
-            if t.risk_level == RiskLevel.L4_DANGER.value or not t.is_safe:
-                skipped_unsafe_count += 1
-                continue
-
-            # 2. L3 (在用软件减负) 默认不勾选，需用户显式指定 --include-l3 (或使用 --models / --slim 专项参数)
-            if t.risk_level == RiskLevel.L3_IN_USE.value and not include_l3:
-                skipped_l3_count += 1
-                skipped_l3_bytes += t.size_bytes
-                continue
-
-            # 3. 敏感凭据过滤
-            if t.contains_secrets and not args.include_secrets:
-                skipped_secrets_count += 1
-                continue
-
-            candidates.append(t)
+    # 筛选待清理目标 (与 MCP Server 共用同一套四级安全矩阵筛选逻辑)
+    selection = select_clean_candidates(
+        reports,
+        mode=clean_mode,
+        categories_filter=categories_filter,
+        include_l3=include_l3,
+        include_secrets=args.include_secrets,
+    )
+    candidates: List[TargetMatch] = selection.candidates
+    skipped_secrets_count = selection.skipped_secrets_count
+    skipped_l3_count = selection.skipped_l3_count
+    skipped_l3_bytes = selection.skipped_l3_bytes
 
     if not candidates:
         print(c("✨ 没有可清理的目标项！", Color.GREEN))

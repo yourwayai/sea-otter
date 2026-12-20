@@ -1,6 +1,6 @@
 """
 Sea-Otter Agentic MCP Server (Model Context Protocol over stdio)
-零外部依赖实现标准 JSON-RPC 2.0 MCP 服务端，向 Antigravity / Claude Code / Cursor 等 AI Agent
+不依赖任何第三方 MCP SDK，仅用标准库实现 JSON-RPC 2.0 over stdio，向 Antigravity / Claude Code / Cursor 等 AI Agent
 暴露 sea_otter_scan、sea_otter_clean、sea_otter_rollback 原生工具能力。
 """
 
@@ -9,26 +9,20 @@ import json
 import contextlib
 from typing import Any, Callable, Dict, List, Optional, TextIO, Tuple
 
-from sea_otter.scanner import (
-    RuleScanner,
-    RootOrphanScanner,
-    ChannelRedundancyScanner,
-    AssociationEngine,
-    ToolScanReport,
-    TargetMatch,
+from sea_otter.scanner import RuleScanner, TargetMatch
+from sea_otter.service import (
+    VALID_CLEAN_MODES,
+    VALID_SCAN_MODES,
+    run_reports_for_mode,
+    select_clean_candidates,
 )
 from sea_otter.cleaner import SafeCleaner, QuarantineManager
-from sea_otter.safety import RiskLevel
 from sea_otter.ui import format_size
 
 SERVER_NAME = "sea-otter-mcp"
 SERVER_VERSION = "1.0.0"
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
-
-VALID_SCAN_MODES = ("all", "models", "slim", "ghosts", "channels", "associations", "secrets")
-VALID_CLEAN_MODES = ("default", "models", "slim", "ghosts", "channels", "associations")
-
 
 def _serialize_target(t: TargetMatch) -> Dict[str, Any]:
     return {
@@ -60,79 +54,6 @@ def _serialize_target(t: TargetMatch) -> Dict[str, Any]:
         "associated_app": t.associated_app,
         "associated_bundle_id": t.associated_bundle_id,
     }
-
-
-def _recompute_report_totals(report: ToolScanReport) -> None:
-    report.total_size_bytes = sum(t.size_bytes for t in report.targets)
-    report.safe_size_bytes = sum(t.size_bytes for t in report.targets if t.is_safe)
-    report.model_weight_size_bytes = sum(t.size_bytes for t in report.targets if t.is_model_weight)
-
-
-def _is_slim_target(t: TargetMatch) -> bool:
-    if t.category in ("credentials", "configs") or t.contains_secrets:
-        return False
-    lower_path = t.resolved_path.lower()
-    if any(lower_path.endswith(ext) for ext in (".sqlite", ".sqlite3", ".db", ".plist")):
-        return False
-    return bool(
-        t.prunable
-        or t.is_model_weight
-        or t.category in ("caches", "ai_models")
-        or "files" in lower_path
-        or "knowledgebase" in lower_path
-        or "indexeddb" in lower_path
-        or "toolchain" in lower_path
-    )
-
-
-def _run_reports_for_mode(
-    scanner: RuleScanner,
-    tools: Optional[List[str]],
-    mode: str,
-) -> List[ToolScanReport]:
-    tools_filter = [t for t in tools if t] if tools else None
-    if mode == "ghosts" and not tools_filter:
-        ghost_rules = [r for r in scanner.load_rules() if "ghost_rules" in r]
-        reports = [scanner.scan_tool(r) for r in ghost_rules]
-        reports.append(RootOrphanScanner().scan())
-    elif mode == "channels" and not tools_filter:
-        all_rules = scanner.load_rules()
-        reports = [ChannelRedundancyScanner(rules=all_rules, use_builtin_defaults=True).scan()]
-    elif mode == "associations" and not tools_filter:
-        all_rules = scanner.load_rules()
-        reports = [AssociationEngine(rules=all_rules).scan()]
-    else:
-        reports = scanner.scan_all(filter_ids=tools_filter)
-
-    if mode == "models":
-        for r in reports:
-            r.targets = [t for t in r.targets if t.is_model_weight or t.category == "ai_models"]
-            _recompute_report_totals(r)
-    elif mode == "slim":
-        for r in reports:
-            r.targets = [t for t in r.targets if _is_slim_target(t)]
-            _recompute_report_totals(r)
-    elif mode == "ghosts":
-        for r in reports:
-            r.targets = [
-                t for t in r.targets
-                if t.ghost_type is not None or t.category in ("ghost", "skeleton", "locks", "temp_images")
-            ]
-            _recompute_report_totals(r)
-    elif mode == "channels":
-        for r in reports:
-            r.targets = [t for t in r.targets if t.channel_name is not None]
-            _recompute_report_totals(r)
-    elif mode == "associations":
-        for r in reports:
-            r.targets = [t for t in r.targets if t.association_tier is not None]
-            _recompute_report_totals(r)
-    elif mode == "secrets":
-        for r in reports:
-            r.targets = [t for t in r.targets if t.contains_secrets]
-            _recompute_report_totals(r)
-
-    return reports
 
 
 class SeaOtterMCPService:
@@ -279,7 +200,7 @@ class SeaOtterMCPService:
             raise ValueError(f"Unsupported scan mode: {mode}. Expected one of {VALID_SCAN_MODES}")
 
         scanner = self.scanner_factory()
-        reports = _run_reports_for_mode(scanner, tools=tools, mode=mode)
+        reports = run_reports_for_mode(scanner, tools=tools, mode=mode)
         visible = [r for r in reports if r.has_residuals or include_clean]
 
         total_bytes = sum(r.total_size_bytes for r in reports)
@@ -344,46 +265,26 @@ class SeaOtterMCPService:
         if mode not in VALID_CLEAN_MODES:
             raise ValueError(f"Unsupported clean mode: {mode}. Expected one of {VALID_CLEAN_MODES}")
 
-        if mode in ("models", "slim", "channels"):
-            include_l3 = True
-
         categories_filter = None
         if category:
             categories_filter = [c.strip() for c in str(category).split(",") if c.strip()]
 
         scanner = self.scanner_factory()
         scan_mode = "all" if mode == "default" else mode
-        reports = _run_reports_for_mode(scanner, tools=tools, mode=scan_mode)
+        reports = run_reports_for_mode(scanner, tools=tools, mode=scan_mode)
 
-        candidates: List[TargetMatch] = []
-        skipped_unsafe = 0
-        skipped_l3_count = 0
-        skipped_l3_bytes = 0
-        skipped_secrets_count = 0
-
-        for r in reports:
-            for t in r.targets:
-                if not t.tool_id:
-                    t.tool_id = r.tool_id
-                if not t.tool_name:
-                    t.tool_name = r.name
-
-                if categories_filter and t.category not in categories_filter:
-                    continue
-                if mode == "slim" and not _is_slim_target(t):
-                    continue
-                if t.risk_level == RiskLevel.L4_DANGER.value or not t.is_safe:
-                    skipped_unsafe += 1
-                    continue
-                if t.risk_level == RiskLevel.L3_IN_USE.value and not include_l3:
-                    skipped_l3_count += 1
-                    skipped_l3_bytes += t.size_bytes
-                    continue
-                if t.contains_secrets and not include_secrets:
-                    skipped_secrets_count += 1
-                    continue
-
-                candidates.append(t)
+        selection = select_clean_candidates(
+            reports,
+            mode=mode,
+            categories_filter=categories_filter,
+            include_l3=include_l3,
+            include_secrets=include_secrets,
+        )
+        candidates: List[TargetMatch] = selection.candidates
+        skipped_unsafe = selection.skipped_unsafe
+        skipped_l3_count = selection.skipped_l3_count
+        skipped_l3_bytes = selection.skipped_l3_bytes
+        skipped_secrets_count = selection.skipped_secrets_count
 
         candidate_bytes = sum(t.size_bytes for t in candidates)
         secret_candidates = [t for t in candidates if t.contains_secrets]

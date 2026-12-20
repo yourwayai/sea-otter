@@ -125,24 +125,43 @@ def contains_workspace_or_repo(path: str) -> Tuple[bool, str]:
             continue
     return False, ""
 
+# 系统红线服务在 ~/Library 下可能出现的宿主目录，用于限定红线匹配范围，
+# 避免把普通应用自建的同名子目录（如 .../SomeApp/Mail）误判为 Apple 原生服务。
+LIBRARY_REDLINE_CONTAINERS = {
+    "Application Support",
+    "Containers",
+    "Group Containers",
+    "Caches",
+    "Preferences",
+    "Saved Application State",
+    "HTTPStorages",
+    "WebKit",
+}
+
 def is_system_redline_path(path: str) -> Tuple[bool, str]:
     """
     检查路径是否命中了 macOS 系统红线服务或核心系统组件 (L4 硬编码保护)
+    仅在 macOS Library 关键目录层级内匹配红线服务名，避免误伤普通应用内的同名子目录。
     """
     normalized = normalize_path(path)
     base = os.path.basename(normalized)
+    parts = [p for p in normalized.split(os.sep) if p]
 
-    # 1. 命中关键服务名称
-    if base in SYSTEM_REDLINE_BASENAMES:
-        return True, f"命中绝对系统红线服务: {base}"
+    # 1. 在 Library 关键目录层级内匹配红线服务名：
+    #    形如 <...>/Library/<红线服务> 或 <...>/Library/<宿主目录>/<红线服务>[/...]
+    for idx, part in enumerate(parts):
+        if part != "Library" or idx + 1 >= len(parts):
+            continue
+        direct_child = parts[idx + 1]
+        if direct_child in SYSTEM_REDLINE_BASENAMES:
+            return True, f"命中绝对系统红线服务: {direct_child}"
+        if direct_child in LIBRARY_REDLINE_CONTAINERS and idx + 2 < len(parts):
+            service = parts[idx + 2]
+            if service in SYSTEM_REDLINE_BASENAMES:
+                return True, f"命中绝对系统红线子路径: {service}"
 
-    # 2. 检查是否在系统关键库的子目录中
-    for redline in SYSTEM_REDLINE_BASENAMES:
-        if f"{os.sep}{redline}{os.sep}" in normalized or normalized.endswith(f"{os.sep}{redline}"):
-            return True, f"命中绝对系统红线子路径: {redline}"
-
-    # 3. 拦截 com.apple 原生系统级配置
-    if base.startswith("com.apple.") and "Application Support" in normalized:
+    # 2. 拦截 com.apple 原生系统级配置
+    if base.startswith("com.apple.") and "Application Support" in parts:
         return True, f"命中 Apple 系统原生服务配置: {base}"
 
     return False, ""

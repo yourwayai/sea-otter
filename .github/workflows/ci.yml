@@ -58,8 +58,10 @@ jobs:
       matrix:
         python-version:
           - "3.9"
+          - "3.10"
           - "3.11"
           - "3.12"
+          - "3.13"
 
     steps:
       - name: Checkout repository
@@ -84,8 +86,11 @@ jobs:
       - name: Validate Rule Schema v1.2 rules
         run: sea-otter rules validate
 
-      - name: Run unit test suite
-        run: python tests/test_suite.py -v
+      - name: Run unit test suite with coverage
+        run: |
+          pip install coverage
+          coverage run --source=sea_otter tests/test_suite.py -v
+          coverage report -m
 
       - name: Smoke test sea-otter-mcp stdio JSON-RPC server
         run: |

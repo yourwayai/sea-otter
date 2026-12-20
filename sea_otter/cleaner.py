@@ -344,6 +344,11 @@ class SafeCleaner:
         self.last_quarantine_dir: Optional[str] = None
         self.last_manifest_path: Optional[str] = None
 
+    @staticmethod
+    def _escape_applescript_string(value: str) -> str:
+        """转义 AppleScript 字符串字面量中的反斜杠与双引号，防止路径破坏脚本语法"""
+        return value.replace("\\", "\\\\").replace('"', '\\"')
+
     def _move_to_trash(self, path: str) -> Tuple[bool, str]:
         """将文件或目录安全移入系统废纸篓 (Trash)（无隔离区时的兜底方案）"""
         if not os.path.exists(path) and not os.path.islink(path):
@@ -373,7 +378,7 @@ class SafeCleaner:
         # 备用方式 2: 使用 AppleScript 调用 Finder 将其移至废纸篓 (macOS)
         try:
             item_type = "folder" if os.path.isdir(path) else "file"
-            escaped_path = path.replace('"', '\\"')
+            escaped_path = self._escape_applescript_string(path)
             script = f'tell application "Finder" to delete POSIX {item_type} "{escaped_path}"'
             proc = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=10)
             if proc.returncode == 0:
