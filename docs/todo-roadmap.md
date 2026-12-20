@@ -1,14 +1,14 @@
 # Sea-Otter (DevSweep) 演进路线与待办清单 (Optimization Backlog)
 
 > **版本定位**：基于 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md) (v1.2 Milestone Release) 实战指南提炼，记录项目后续的迭代规划与具体待办项。  
-> **更新状态**：已完成全部 **12 项规划任务**（四级安全防护矩阵 + P0/P1/P2 全阶段任务：端侧大模型识别引擎、本地会话与向量裁剪、Schema v1.2 规范与校验、根目录散落与幽灵探测、多通道发布孤岛检测、原子隔离区与一键无损回滚、官方规则库第一轮扩充、三级反向映射引擎、敏感凭据深度隐私审计、Agentic MCP Server 原生集成、扫描并发与 I/O 性能优化），**P0、P1 与 P2 阶段全部圆满达成 🎉**。
+> **更新状态（2026-12-16）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；首个正式版本 **v1.0.0 已发布**，GitHub Release、构建产物与 Homebrew Formula 校验值已就绪。后续重点转为 PyPI 发布配置、Homebrew Tap 分发，以及长期生态功能规划。
 
 ---
 
 ## 📋 待办进度看板 (Kanban)
 
 ```
-[ 已完成 (12) ] ─────────> [ 进行中 (0) ] ──────────> [ 待开始 (0) ]
+[ 工程任务已完成 (12) ] ─────────> [ 进行中 (0) ] ──────────> [ 后续规划 (3) ]
 • 四级安全矩阵 (L1~L4)                                 • P0 阶段: 0 项 (全部达成!)
 • 端侧大模型引擎 (AIModelScanner)                      • P1 阶段: 0 项 (全部达成!)
 • 细粒度会话与向量裁剪 (Slim Mode)                     • P2 阶段: 0 项 (全部达成!)
@@ -21,7 +21,16 @@
 • 敏感凭据深度隐私审计 (SecretLeakAuditor)
 • Agentic MCP Server (sea-otter-mcp)
 • 扫描并发与 I/O 性能优化 (os.scandir + ThreadPoolExecutor)
+• v1.0.0 正式发布及 GitHub Release 产物
+• Homebrew Formula v1.0.0 源码包 SHA-256
 ```
+
+### 发布与分发状态
+
+- [x] **GitHub Release v1.0.0**：已推送附注 Tag，Release 工作流通过规则同步、单元测试、sdist/wheel 构建和 `twine check`，发布页面包含 wheel 与 sdist。
+- [x] **Homebrew Formula 校验值**：`packaging/homebrew/sea-otter.rb` 已填入 v1.0.0 源码归档 SHA-256，并推送至 `main`。
+- [ ] **PyPI 发布**：为 GitHub Actions 配置 `PYPI_API_TOKEN` Secret 后，通过受信任的发布流程发布包。
+- [ ] **Homebrew Tap**：创建 `yourwayai/homebrew-tap`，将 Formula 放入 `Formula/sea-otter.rb`，然后验证 `brew install yourwayai/tap/sea-otter`。
 
 ---
 
@@ -185,9 +194,10 @@
 
 ---
 
-## 💡 推进建议
+## 💡 后续路线
 
-建议后续按照以下节奏，按需分批次完成：
-* **第一步**：实现 **Task 01 (端侧大模型识别)** 与 **Task 03 (Schema v1.2)**；
-* **第二步**：实现 **Task 04 (`(null)` 幽灵目录探测)** 与 **Task 06 (`manifest.json` 回滚系统)**；
-* **第三步**：规则扩充与 MCP Server 封装。
+工程规划任务已完成。接下来可按依赖顺序推进分发闭环，再启动生态功能：
+
+1. 配置 PyPI 发布凭据并完成首次 PyPI 发布；
+2. 创建 Homebrew Tap 并验证 Formula 安装；
+3. 评估并排期 Raycast 插件与 macOS `launchd` 健康巡检守护进程（详见 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md)）。
