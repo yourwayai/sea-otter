@@ -59,3 +59,11 @@ sea_otter = [
     "rules/*.yaml",
     "schema/*.json"
 ]
+
+[tool.ruff]
+target-version = "py38"
+line-length = 120
+
+[tool.ruff.lint]
+# 与 CI lint 任务保持一致：仅拦截真实缺陷（语法错误、未使用代码、常见 Bug）
+select = ["E9", "F", "B"]

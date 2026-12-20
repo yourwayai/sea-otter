@@ -7,6 +7,7 @@ import os
 import re
 import glob
 import fnmatch
+from collections import deque
 from typing import Tuple, List, Optional
 
 from enum import Enum
@@ -80,8 +81,14 @@ def normalize_path(path: str) -> str:
 
 WORKSPACE_INDICATORS = {".git", ".svn", ".hg", ".obsidian"}
 
+# 嵌套工程资产探测边界：最多向下探查 WORKSPACE_SCAN_MAX_DEPTH 层目录，
+# 单次最多访问 WORKSPACE_SCAN_MAX_DIRS 个目录，避免超大目录树拖慢扫描。
+WORKSPACE_SCAN_MAX_DEPTH = 3
+WORKSPACE_SCAN_MAX_DIRS = 2000
+WORKSPACE_SCAN_SKIP_DIRS = {"node_modules", "__pycache__"}
+
 def contains_workspace_or_repo(path: str) -> Tuple[bool, str]:
-    """检查指定路径自身或其内部是否是 Git/SVN/Obsidian 等工作区资产"""
+    """检查指定路径自身或其内部（含嵌套子目录，限定深度）是否是 Git/SVN/Obsidian 等工作区资产"""
     normalized = normalize_path(path)
     if not os.path.exists(normalized):
         return False, ""
@@ -91,11 +98,31 @@ def contains_workspace_or_repo(path: str) -> Tuple[bool, str]:
     if base in WORKSPACE_INDICATORS:
         return True, base
         
-    # 目标目录内是否直接含有工作区标识
-    if os.path.isdir(normalized):
-        for ind in WORKSPACE_INDICATORS:
-            if os.path.exists(os.path.join(normalized, ind)):
-                return True, ind
+    if not os.path.isdir(normalized):
+        return False, ""
+
+    # 广度优先向下探测嵌套工程资产（跳过符号链接，不跟随以避免越界与环路）
+    queue = deque([(normalized, 0)])
+    visited_dirs = 0
+    while queue and visited_dirs < WORKSPACE_SCAN_MAX_DIRS:
+        current, depth = queue.popleft()
+        visited_dirs += 1
+        try:
+            with os.scandir(current) as it:
+                for entry in it:
+                    if entry.name in WORKSPACE_INDICATORS:
+                        return True, entry.name
+                    if depth + 1 > WORKSPACE_SCAN_MAX_DEPTH:
+                        continue
+                    if entry.name in WORKSPACE_SCAN_SKIP_DIRS:
+                        continue
+                    try:
+                        if entry.is_dir(follow_symlinks=False):
+                            queue.append((entry.path, depth + 1))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
     return False, ""
 
 def is_system_redline_path(path: str) -> Tuple[bool, str]:
@@ -216,7 +243,6 @@ def assess_risk_level(
             # 规则指定 L1/L2/L3 时：如果是已安装在用软件，安全降级至最少 L3
             if software_status == "installed" and matched_level in [RiskLevel.L1_SAFE, RiskLevel.L2_ORPHAN]:
                 return RiskLevel.L3_IN_USE, True, "软件处于已安装在用状态，执行在用软件减负 (需明确确认)"
-            is_def_selected = (matched_level in [RiskLevel.L1_SAFE, RiskLevel.L2_ORPHAN])
             return matched_level, True, RISK_LEVEL_LABELS[matched_level]
         except ValueError:
             pass

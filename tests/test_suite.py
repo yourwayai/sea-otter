@@ -26,7 +26,7 @@ from sea_otter.scanner import (
     compute_path_size_and_count,
 )
 from sea_otter.mcp_server import MCPStdioServer, SeaOtterMCPService
-from sea_otter.safety import validate_target_safety, contains_workspace_or_repo, normalize_path, RiskLevel
+from sea_otter.safety import validate_target_safety, contains_workspace_or_repo, RiskLevel
 from sea_otter.cleaner import SafeCleaner, QuarantineManager, QUARANTINE_DIR_PREFIX
 from sea_otter.validator import validate_rule_schema_v12
 
@@ -100,6 +100,44 @@ class TestSafetyGuard(unittest.TestCase):
         is_safe, reason = validate_target_safety(test_path, rule_safety=rule_safety)
         self.assertFalse(is_safe)
         self.assertIn("严格排除路径", reason)
+
+    def test_nested_git_workspace_protection(self):
+        """嵌套在子目录中的工程仓库同样应被识别并阻断清理"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            app_data = os.path.join(tmp_dir, "AppData")
+            nested_repo = os.path.join(app_data, "workspace", "level2", "my_repo")
+            os.makedirs(os.path.join(nested_repo, ".git"))
+
+            is_repo, indicator = contains_workspace_or_repo(app_data)
+            self.assertTrue(is_repo, "应能探测到嵌套子目录中的 .git 仓库")
+            self.assertEqual(indicator, ".git")
+
+            is_safe, reason = validate_target_safety(app_data)
+            self.assertFalse(is_safe, "包含嵌套 Git 仓库的目录应被安全防线拦截")
+            self.assertIn(".git", reason)
+
+    def test_nested_obsidian_vault_protection(self):
+        """嵌套的 Obsidian 笔记库 (.obsidian) 同样应被识别并阻断清理"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            app_data = os.path.join(tmp_dir, "AppData")
+            vault = os.path.join(app_data, "notes", "my_vault")
+            os.makedirs(os.path.join(vault, ".obsidian"))
+
+            is_repo, indicator = contains_workspace_or_repo(app_data)
+            self.assertTrue(is_repo)
+            self.assertEqual(indicator, ".obsidian")
+
+    def test_symlink_dir_not_followed_by_workspace_scan(self):
+        """工作区探测不应跟随符号链接，避免越界误判或目录环路"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            real_repo = os.path.join(tmp_dir, "real_repo")
+            os.makedirs(os.path.join(real_repo, ".git"))
+            app_data = os.path.join(tmp_dir, "AppData")
+            os.makedirs(app_data)
+            os.symlink(real_repo, os.path.join(app_data, "linked_repo"))
+
+            is_repo, _ = contains_workspace_or_repo(app_data)
+            self.assertFalse(is_repo, "符号链接指向的仓库不应被视作目标目录内部资产")
 
 
 class TestRiskMatrix(unittest.TestCase):

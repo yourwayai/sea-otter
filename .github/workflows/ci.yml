@@ -9,6 +9,47 @@ on:
       - main
 
 jobs:
+  lint:
+    name: Ruff Lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ruff
+        run: python -m pip install --upgrade pip ruff
+
+      - name: Lint source and tests
+        run: ruff check sea_otter tests
+
+  python38-compat:
+    name: Python 3.8 Import & Rules Smoke
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.8
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+
+      - name: Install package and runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install pyyaml
+          pip install -e . --no-deps
+
+      - name: Verify modules import and rules validate on Python 3.8
+        run: |
+          python -c "import sea_otter.cli, sea_otter.mcp_server, sea_otter.scanner, sea_otter.cleaner, sea_otter.safety, sea_otter.validator; print('Python 3.8 import check passed')"
+          sea-otter rules validate
+
   python-tests:
     name: macOS Test Matrix (Python ${{ matrix.python-version }})
     runs-on: macos-latest

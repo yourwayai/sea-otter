@@ -272,7 +272,7 @@ class AIModelScanner:
     }
 
     @classmethod
-    def is_model_file(cls, filepath: str, size_hint: Optional[int] = None) -> tuple[bool, Optional[str]]:
+    def is_model_file(cls, filepath: str, size_hint: Optional[int] = None) -> Tuple[bool, Optional[str]]:
         """判定单个文件是否为大模型权重文件 (通过扩展名、文件名或 Magic Bytes)"""
         basename = os.path.basename(filepath)
         lower_name = basename.lower()
@@ -2596,7 +2596,7 @@ class RuleScanner:
         self,
         path: str,
         known_subdir_stats: Optional[Dict[str, Tuple[int, int]]] = None,
-    ) -> tuple[int, int]:
+    ) -> Tuple[int, int]:
         """计算单个文件或目录的大小与文件总数（基于多级 os.scandir 并发遍历与已统计子目录缓存复用）"""
         return compute_path_size_and_count(path, known_subdir_stats=known_subdir_stats)
 
@@ -2647,7 +2647,7 @@ class RuleScanner:
                     print(f"警告: 读取规则文件 {rf} 失败: {e}")
         return list(rule_map.values())
 
-    def detect_software_installed(self, rule: Dict[str, Any]) -> tuple[bool, List[str]]:
+    def detect_software_installed(self, rule: Dict[str, Any]) -> Tuple[bool, List[str]]:
         """判定软件是否当前已安装，并返回命中凭证"""
         matches = []
         det = rule.get("detection", {})

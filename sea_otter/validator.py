@@ -4,7 +4,7 @@
 """
 
 import re
-from typing import Dict, Any, List, Tuple
+from typing import Any, List, Tuple
 
 SCHEMA_VERSION = "v1.2"
 

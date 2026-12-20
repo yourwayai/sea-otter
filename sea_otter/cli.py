@@ -3,17 +3,15 @@
 包含 scan, clean, rules 命令的具体实现。
 """
 
-import sys
 import json
 import argparse
-from typing import List, Optional
+from typing import List
 
 from sea_otter.scanner import (
     RuleScanner,
     RootOrphanScanner,
     ChannelRedundancyScanner,
     AssociationEngine,
-    ToolScanReport,
     TargetMatch,
 )
 from sea_otter.cleaner import SafeCleaner, QuarantineManager
@@ -260,7 +258,6 @@ def cmd_clean(args, scanner: RuleScanner):
     only_ghosts = getattr(args, "ghosts", False)
     only_channels = getattr(args, "channels", False)
     only_associations = getattr(args, "associations", False)
-    only_secrets = getattr(args, "secrets", False)
 
     if only_ghosts and not tools_filter:
         ghost_rules = [r for r in scanner.load_rules() if "ghost_rules" in r]
