@@ -5,6 +5,7 @@ Sea-Otter 测试: 扫描引擎各专项扫描器测试（细粒度裁剪、端�
 import os
 import time
 import tempfile
+import threading
 import unittest
 import subprocess
 import json
@@ -916,35 +917,49 @@ class TestScannerPerformanceAndConcurrency(unittest.TestCase):
             scanner = RuleScanner(rules_dir=rules_dir)
             orig_scan_tool = scanner.scan_tool
 
+            # 用「同时在执行的 scan_tool 数量」验证并发，而不是比较墙钟耗时：
+            # coverage 插桩与共享 Runner 抖动会让计时断言偶发失败（曾出现并发 1.48s vs 串行 1.49s），
+            # 但并发峰值是可确定性观测的。
+            lock = threading.Lock()
+            active = 0
+            max_active = 0
+
             def delayed_scan(rule):
-                time.sleep(0.08)
-                return orig_scan_tool(rule)
+                nonlocal active, max_active
+                with lock:
+                    active += 1
+                    max_active = max(max_active, active)
+                time.sleep(0.1)
+                try:
+                    return orig_scan_tool(rule)
+                finally:
+                    with lock:
+                        active -= 1
 
             scanner.scan_tool = delayed_scan
 
-            def measure(max_workers: int):
-                # 取两次测量的较小值，削弱共享 CI Runner 抖动与 coverage 追踪开销对计时的影响
-                best = float("inf")
-                reports = None
-                for _ in range(2):
-                    t0 = time.perf_counter()
-                    reports = scanner.scan_all(
-                        include_root_orphans=False,
-                        include_channel_redundancy=False,
-                        include_associations=False,
-                        max_workers=max_workers,
-                    )
-                    best = min(best, time.perf_counter() - t0)
-                return best, reports
-
-            seq_elapsed, seq_reports = measure(1)
-            par_elapsed, par_reports = measure(6)
-
+            seq_reports = scanner.scan_all(
+                include_root_orphans=False,
+                include_channel_redundancy=False,
+                include_associations=False,
+                max_workers=1,
+            )
             self.assertEqual([r.tool_id for r in seq_reports], tool_ids)
+            self.assertEqual(max_active, 1, "max_workers=1 时不应出现并发执行")
+
+            max_active = 0
+            par_reports = scanner.scan_all(
+                include_root_orphans=False,
+                include_channel_redundancy=False,
+                include_associations=False,
+                max_workers=6,
+            )
             self.assertEqual([r.tool_id for r in par_reports], tool_ids)
-            # 6 个 0.08s 任务：串行下限约 0.48s，并发下限约 0.08s；
-            # 阈值放宽到 0.75 以容忍 CI 线程调度与 coverage 插桩开销，仍能证明并发确实生效
-            self.assertLess(par_elapsed, seq_elapsed * 0.75, f"并发耗时 {par_elapsed:.3f}s 应明显低于串行耗时 {seq_elapsed:.3f}s")
+            self.assertGreaterEqual(
+                max_active,
+                2,
+                f"max_workers=6 时应并发执行多个 scan_tool（实测峰值 {max_active}）",
+            )
 
     def test_known_subdir_stats_dedup_consistency(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
