@@ -52,7 +52,9 @@ jobs:
 
   python-tests:
     name: macOS Test Matrix (Python ${{ matrix.python-version }})
-    runs-on: macos-latest
+    # 固定 Intel 标签（macos-15-intel）而非 macos-latest：后者指向 arm64 且容量紧张，
+    # 多次出现排队 15 分钟后 “not acquired by Runner” 的基础设施失败。
+    runs-on: macos-15-intel
     strategy:
       fail-fast: false
       matrix:
