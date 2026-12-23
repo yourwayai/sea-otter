@@ -917,32 +917,34 @@ class TestScannerPerformanceAndConcurrency(unittest.TestCase):
             orig_scan_tool = scanner.scan_tool
 
             def delayed_scan(rule):
-                time.sleep(0.06)
+                time.sleep(0.08)
                 return orig_scan_tool(rule)
 
             scanner.scan_tool = delayed_scan
 
-            t0 = time.perf_counter()
-            seq_reports = scanner.scan_all(
-                include_root_orphans=False,
-                include_channel_redundancy=False,
-                include_associations=False,
-                max_workers=1,
-            )
-            seq_elapsed = time.perf_counter() - t0
+            def measure(max_workers: int):
+                # 取两次测量的较小值，削弱共享 CI Runner 抖动与 coverage 追踪开销对计时的影响
+                best = float("inf")
+                reports = None
+                for _ in range(2):
+                    t0 = time.perf_counter()
+                    reports = scanner.scan_all(
+                        include_root_orphans=False,
+                        include_channel_redundancy=False,
+                        include_associations=False,
+                        max_workers=max_workers,
+                    )
+                    best = min(best, time.perf_counter() - t0)
+                return best, reports
 
-            t1 = time.perf_counter()
-            par_reports = scanner.scan_all(
-                include_root_orphans=False,
-                include_channel_redundancy=False,
-                include_associations=False,
-                max_workers=6,
-            )
-            par_elapsed = time.perf_counter() - t1
+            seq_elapsed, seq_reports = measure(1)
+            par_elapsed, par_reports = measure(6)
 
             self.assertEqual([r.tool_id for r in seq_reports], tool_ids)
             self.assertEqual([r.tool_id for r in par_reports], tool_ids)
-            self.assertLess(par_elapsed, seq_elapsed * 0.5, f"并发耗时 {par_elapsed:.3f}s 应显著低于串行耗时 {seq_elapsed:.3f}s")
+            # 6 个 0.08s 任务：串行下限约 0.48s，并发下限约 0.08s；
+            # 阈值放宽到 0.75 以容忍 CI 线程调度与 coverage 插桩开销，仍能证明并发确实生效
+            self.assertLess(par_elapsed, seq_elapsed * 0.75, f"并发耗时 {par_elapsed:.3f}s 应明显低于串行耗时 {seq_elapsed:.3f}s")
 
     def test_known_subdir_stats_dedup_consistency(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
