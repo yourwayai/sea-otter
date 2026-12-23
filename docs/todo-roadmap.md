@@ -1,7 +1,7 @@
 # Sea-Otter (DevSweep) 演进路线与待办清单 (Optimization Backlog)
 
 > **版本定位**：基于 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md) (v1.2 Milestone Release) 实战指南提炼，记录项目后续的迭代规划与具体待办项。  
-> **更新状态（2026-12-16）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；首个正式版本 **v1.0.0 已发布**，GitHub Release、构建产物与 Homebrew Formula 校验值已就绪。后续重点转为 PyPI 发布配置、Homebrew Tap 分发，以及长期生态功能规划。
+> **更新状态（2026-12-23）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；首个正式版本 **v1.0.0 已发布**，GitHub Release、构建产物与 Homebrew Formula 校验值已就绪。v1.0.0 之后又完成了两轮项目体检修复（工程加固 + 可维护性重构，详见下方「v1.0.0 后工程维护」）。后续重点转为 PyPI 发布配置、Homebrew Tap 分发，以及长期生态功能规划。
 
 ---
 
@@ -31,6 +31,19 @@
 - [x] **Homebrew Formula 校验值**：`packaging/homebrew/sea-otter.rb` 已填入 v1.0.0 源码归档 SHA-256，并推送至 `main`。
 - [ ] **PyPI 发布**：为 GitHub Actions 配置 `PYPI_API_TOKEN` Secret 后，通过受信任的发布流程发布包。
 - [ ] **Homebrew Tap**：创建 `yourwayai/homebrew-tap`，将 Formula 放入 `Formula/sea-otter.rb`，然后验证 `brew install yourwayai/tap/sea-otter`。
+
+### v1.0.0 后工程维护 (2026-12)
+
+- [x] **第一轮体检修复（P1）**：修复 Python 3.8 运行时不兼容注解（`tuple[...]` → `typing.Tuple`）并新增 CI `python38-compat` 冒烟任务；工作区免疫改为限定深度的嵌套探测（最大 3 层、跳过符号链接与 `node_modules`）；清理 ruff 报出的死代码与未使用导入，并在 CI 加入 `lint` 门禁。
+- [x] **CI 依赖升级**：`actions/checkout`、`setup-python`、`setup-node`、`upload-artifact` 升级至 v7。
+- [x] **第二轮体检修复（P2 可维护性）**：
+  * `sea_otter/scanner.py`（3082 行）拆分为 `sea_otter/scanner/` 子包（common / models / ai_models / secrets / orphans / channels / associations / rules），`__init__.py` 保持对外导出兼容；
+  * 新增 `sea_otter/service.py`，统一 CLI 与 MCP 的模式解析、报告过滤与清理候选筛选；
+  * 删除重复的 `setup.py`，`pyproject.toml` 成为唯一元数据源（`setuptools>=64`）；`MANIFEST.in` 去掉根目录 `rules/`、`schema/` 重复打包；
+  * 系统红线匹配限定在 macOS `Library` 关键容器层级，避免误伤 `SomeApp/Mail` 这类同名子目录；AppleScript 路径转义同时处理 `\` 与 `"`；
+  * 测试从单文件拆为 7 个模块 + `test_suite.py` 聚合入口，用例 **67 → 80**；清理测试隔离到临时目录，不再触碰真实 `~/.Trash`；CLI 测试在未安装入口时回退 `python -m sea_otter.cli`；
+  * CI：macOS 矩阵补充 Python 3.10 / 3.13，接入 coverage（基线 65%）；
+  * 官网 `assets/logo.png` 从 1254px / 1.29 MB 压缩至 512px / 260 KB。
 
 ---
 
@@ -173,7 +186,7 @@
 ### [x] Task 10: Agentic MCP Server 原生接口集成
 * **痛点/价值**：现代开发者通过自然语言直接在 Antigravity、Claude Code、Cursor 中与 AI 协作，工具应具备原生 Agentic 能力。
 * **涉及模块**：
-  * `sea_otter/mcp_server.py`（零依赖实现标准 MCP JSON-RPC 2.0 over stdio 服务端）
+  * `sea_otter/mcp_server.py`（不依赖第三方 MCP SDK，仅用标准库实现标准 MCP JSON-RPC 2.0 over stdio 服务端）
   * `pyproject.toml`（PEP 621 统一元数据，暴露 `sea-otter-mcp` 命令入口）
 * **验收结果**：
   1. ✅ 符合标准 Model Context Protocol (MCP) 规范（支持 `initialize`、`notifications/initialized`、`ping`、`tools/list`、`tools/call` 及换行/`Content-Length` 双传输帧）；
