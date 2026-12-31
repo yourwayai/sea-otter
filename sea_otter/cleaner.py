@@ -266,6 +266,19 @@ class QuarantineManager:
                         message="原路径已存在同名文件/目录，跳过覆盖 (可加 --force 强制覆盖)",
                     ))
                     continue
+                # 覆盖删除前必须重新执行目标路径安全校验，防止被篡改的 manifest 指向受保护路径
+                dest_safe, dest_reason = validate_target_safety(dest_path)
+                if not dest_safe:
+                    results.append(RollbackItemResult(
+                        name=name,
+                        original_path=dest_path,
+                        quarantine_path=src_path,
+                        size_bytes=size_bytes,
+                        success=False,
+                        skipped=False,
+                        message=f"拒绝覆盖受保护路径: {dest_reason}",
+                    ))
+                    continue
 
             if dry_run:
                 results.append(RollbackItemResult(
@@ -403,6 +416,7 @@ class SafeCleaner:
         target: TargetMatch,
         dry_run: bool,
         force_secret: bool,
+        rule_safety: Optional[Dict[str, Any]] = None,
     ) -> Optional[CleanActionResult]:
         """执行清理前安全阻断与存在性预检，若需跳过或阻断则返回 CleanActionResult"""
         path = target.resolved_path
@@ -418,8 +432,9 @@ class SafeCleaner:
                 message=f"触发 L4 绝对系统红线硬编码阻断: {target.safety_reason}",
             )
 
-        # 1. 安全合规再次拦截校验
-        is_safe, reason = validate_target_safety(path)
+        # 1. 安全合规再次拦截校验（透传规则 safety 配置，含 exclude_paths）
+        effective_safety = rule_safety if rule_safety is not None else getattr(target, "rule_safety", None)
+        is_safe, reason = validate_target_safety(path, rule_safety=effective_safety)
         if not is_safe:
             return CleanActionResult(
                 target=target,

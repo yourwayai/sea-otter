@@ -9,6 +9,7 @@ import json
 import contextlib
 from typing import Any, Callable, Dict, List, Optional, TextIO, Tuple
 
+from sea_otter import __version__
 from sea_otter.scanner import RuleScanner, TargetMatch
 from sea_otter.service import (
     VALID_CLEAN_MODES,
@@ -20,7 +21,7 @@ from sea_otter.cleaner import SafeCleaner, QuarantineManager
 from sea_otter.ui import format_size
 
 SERVER_NAME = "sea-otter-mcp"
-SERVER_VERSION = "1.0.0"
+SERVER_VERSION = __version__
 SUPPORTED_PROTOCOL_VERSIONS = ("2025-03-26", "2024-11-05")
 DEFAULT_PROTOCOL_VERSION = "2024-11-05"
 
@@ -184,6 +185,11 @@ class SeaOtterMCPService:
                             "type": "boolean",
                             "default": False,
                             "description": "Overwrite if a new file/directory now exists at the original path.",
+                        },
+                        "confirm": {
+                            "type": "boolean",
+                            "default": False,
+                            "description": "Explicit user confirmation required when overwrite=true and dry_run=false.",
                         },
                     },
                     "additionalProperties": False,
@@ -364,6 +370,7 @@ class SeaOtterMCPService:
         session_id = arguments.get("session_id")
         dry_run = bool(arguments.get("dry_run", True))
         overwrite = bool(arguments.get("overwrite", False))
+        confirm = bool(arguments.get("confirm", False))
 
         qm = self.quarantine_factory()
         if action == "list":
@@ -387,6 +394,43 @@ class SeaOtterMCPService:
                 "quarantine_base_dir": qm.base_dir,
             }
 
+        # overwrite=true 且 dry_run=false 会覆盖删除原路径已有文件，必须显式 confirm=true
+        if overwrite and not dry_run and not confirm:
+            preview = qm.rollback_session(
+                session_id=session.get("session_id"),
+                dry_run=True,
+                overwrite=True,
+            )
+            return {
+                "action": "restore",
+                "success": False,
+                "needs_confirmation": True,
+                "is_dry_run": True,
+                "message": (
+                    "overwrite=true 且 dry_run=false 将覆盖删除原路径已有文件/目录，"
+                    "需显式传 confirm=true 确认。以下为只读预览结果。"
+                ),
+                "session_id": preview.session_id,
+                "quarantine_dir": preview.quarantine_dir,
+                "manifest_path": preview.manifest_path,
+                "restored_count": preview.restored_count,
+                "restored_bytes": preview.restored_bytes,
+                "restored_human": format_size(preview.restored_bytes),
+                "failed_count": preview.failed_count,
+                "results": [
+                    {
+                        "name": r.name,
+                        "original_path": r.original_path,
+                        "quarantine_path": r.quarantine_path,
+                        "size_bytes": r.size_bytes,
+                        "success": r.success,
+                        "skipped": r.skipped,
+                        "message": r.message,
+                    }
+                    for r in preview.results
+                ],
+            }
+
         report = qm.rollback_session(
             session_id=session.get("session_id"),
             dry_run=dry_run,
@@ -395,6 +439,7 @@ class SeaOtterMCPService:
         return {
             "action": "restore",
             "success": report.failed_count == 0,
+            "needs_confirmation": False,
             "session_id": report.session_id,
             "quarantine_dir": report.quarantine_dir,
             "manifest_path": report.manifest_path,
@@ -532,14 +577,94 @@ class MCPStdioServer:
 
         return self._error_response(req_id, -32601, f"Method not found: {method}")
 
+    MAX_CONTENT_LENGTH = 16 * 1024 * 1024
+
     @staticmethod
     def _read_next_message(stdin: TextIO) -> Tuple[Optional[str], bool]:
         """
         支持换行分隔 JSON-RPC (标准 MCP stdio) 与 Content-Length 帧头两种输入格式。
+        Content-Length 按 UTF-8 字节长度读取（兼容二进制流与文本流），并拒绝 <=0 或超上限的长度。
         返回 (raw_json_str, is_eof)
         """
+        binary = getattr(stdin, "buffer", None)
+        if binary is None:
+            try:
+                is_binary = isinstance(stdin.read(0), (bytes, bytearray))
+            except Exception:
+                is_binary = False
+            stream = stdin if is_binary else None
+        else:
+            stream = binary
+
+        if stream is not None:
+            return MCPStdioServer._read_next_message_binary(stream)
+        return MCPStdioServer._read_next_message_text(stdin)
+
+    @classmethod
+    def _drain_headers_binary(cls, stream) -> bool:
+        """丢弃 Content-Length 帧的剩余头部行，返回是否提前遇到 EOF"""
         while True:
-            line = stdin.readline()
+            hdr = stream.readline()
+            if hdr == b"":
+                return True
+            if hdr.strip() == b"":
+                return False
+
+    @classmethod
+    def _read_next_message_binary(cls, stream) -> Tuple[Optional[str], bool]:
+        while True:
+            line_bytes = stream.readline()
+            if line_bytes == b"":
+                return None, True
+            stripped = line_bytes.strip()
+            if not stripped:
+                continue
+
+            if stripped.lower().startswith(b"content-length:"):
+                try:
+                    content_length = int(stripped.split(b":", 1)[1].strip())
+                except ValueError:
+                    if cls._drain_headers_binary(stream):
+                        return None, True
+                    continue
+                if cls._drain_headers_binary(stream):
+                    return None, True
+                if content_length <= 0 or content_length > cls.MAX_CONTENT_LENGTH:
+                    # 拒绝负数/零/超上限长度，避免 read(-1) 读到 EOF 或超大内存分配
+                    return None, False
+                body = stream.read(content_length)
+                if not body:
+                    return None, True
+                return body.decode("utf-8", errors="replace"), False
+
+            return stripped.decode("utf-8", errors="replace"), False
+
+    @staticmethod
+    def _drain_headers_text(stream: TextIO) -> bool:
+        while True:
+            hdr = stream.readline()
+            if hdr == "":
+                return True
+            if hdr.strip() == "":
+                return False
+
+    @staticmethod
+    def _read_exact_text_bytes(stream: TextIO, content_length: int) -> str:
+        """在文本流上按 UTF-8 字节长度精确读取完整消息体"""
+        chunks: List[str] = []
+        total = 0
+        while total < content_length:
+            ch = stream.read(1)
+            if ch == "":
+                break
+            chunks.append(ch)
+            total += len(ch.encode("utf-8"))
+        return "".join(chunks)
+
+    @classmethod
+    def _read_next_message_text(cls, stream: TextIO) -> Tuple[Optional[str], bool]:
+        while True:
+            line = stream.readline()
             if line == "":
                 return None, True
             stripped = line.strip()
@@ -550,12 +675,16 @@ class MCPStdioServer:
                 try:
                     content_length = int(stripped.split(":", 1)[1].strip())
                 except ValueError:
+                    if cls._drain_headers_text(stream):
+                        return None, True
                     continue
-                while True:
-                    hdr = stdin.readline()
-                    if hdr == "" or hdr.strip() == "":
-                        break
-                body = stdin.read(content_length)
+                if cls._drain_headers_text(stream):
+                    return None, True
+                if content_length <= 0 or content_length > cls.MAX_CONTENT_LENGTH:
+                    return None, False
+                body = cls._read_exact_text_bytes(stream, content_length)
+                if body == "":
+                    return None, True
                 return body, False
 
             return stripped, False
