@@ -7,6 +7,8 @@ import os
 import sys
 from typing import Optional, List
 
+from sea_otter import __version__
+
 # 终端 ANSI 色彩代码
 class Color:
     RESET = "\033[0m"
@@ -58,7 +60,7 @@ def format_size(size_bytes: int) -> str:
                 return f"{int(val)} {unit}"
             return f"{val:.1f} {unit}"
         val /= 1024.0
-    return f"{val:.1f} PB"
+    return f"{val:.1f} {units[-1]}"
 
 def print_banner(full: bool = False):
     """打印 Sea-Otter 极简科技感文本大字横幅 (Gemini CLI / Developer CLI 风格)"""
@@ -81,12 +83,12 @@ def print_banner(full: bool = False):
         divider = c("  " + "─" * 50, DIM)
         print("\n" + "\n".join(lines))
         print(divider)
-        print(f"  {c('🦦 DevSweep Engine', BOLD, W)} {c('· AI & Developer Tools Cleanup', Y)} {c('v1.0.0', DIM)}")
+        print(f"  {c('🦦 DevSweep Engine', BOLD, W)} {c('· AI & Developer Tools Cleanup', Y)} {c('v' + __version__, DIM)}")
         print(f"  {c('Safe Recycle · Process Guard · Workspace Immunity · Secrets Audit', DIM)}")
         print(divider + "\n")
     else:
         banner = f"""
-{c("  🦦 Sea-Otter DevSweep Engine", Color.BOLD, Color.BRIGHT_CYAN)} {c("v1.0.0", Color.DIM)}
+{c("  🦦 Sea-Otter DevSweep Engine", Color.BOLD, Color.BRIGHT_CYAN)} {c("v" + __version__, Color.DIM)}
 {c("  面向新一代 AI 编程工具与 Agent CLI 的精细化清理与体检工具", Color.DIM)}
 """
         print(banner)
@@ -136,15 +138,20 @@ def get_model_badge(is_model: bool, size_bytes: int = 0, model_name: Optional[st
     size_str = f" ({format_size(size_bytes)})" if size_bytes > 0 else ""
     return c(f" 🧠[本地模型权重{size_str}]", Color.BOLD, Color.BRIGHT_CYAN)
 
+def _path_segments_lower(path: str) -> set:
+    """将路径按分隔符拆分为小写路径段集合，避免 "files" 误匹配 "Profiles"/"dotfiles"。"""
+    return {seg.lower() for seg in path.replace("\\", "/").split("/") if seg}
+
+
 def get_prunable_badge(is_prunable: bool, path: str = "", description: str = "") -> str:
     """获取减负裁剪标识徽标 (会话大附件/运行时减负)"""
     if not is_prunable:
         return ""
-    lower_path = path.lower()
+    segments = _path_segments_lower(path)
     lower_desc = description.lower()
-    if "files" in lower_path or "attachment" in lower_desc or "附件" in lower_desc:
+    if "files" in segments or "attachment" in lower_desc or "附件" in lower_desc:
         return c(" 📎[会话大附件]", Color.BOLD, Color.BRIGHT_MAGENTA)
-    if "toolchain" in lower_path:
+    if "toolchain" in segments:
         return c(" 🛠️[运行时组件]", Color.BOLD, Color.CYAN)
     return c(" ✂️[可减负]", Color.BOLD, Color.CYAN)
 

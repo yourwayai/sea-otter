@@ -4,7 +4,7 @@
 """
 
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from sea_otter.safety import RiskLevel
 
@@ -40,6 +40,7 @@ class TargetMatch:
     associated_bundle_id: Optional[str] = None
     secret_findings: List[str] = field(default_factory=list)
     secret_severity: Optional[str] = None
+    rule_safety: Optional[Dict[str, Any]] = None
 
 
 @dataclass

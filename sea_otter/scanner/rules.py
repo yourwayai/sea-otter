@@ -5,6 +5,7 @@
 
 import os
 import re
+import sys
 import glob
 import subprocess
 import threading
@@ -14,7 +15,11 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 import yaml
 
 from sea_otter.safety import RiskLevel, assess_risk_level, normalize_path
-from sea_otter.scanner.common import compute_path_size_and_count
+from sea_otter.scanner.common import (
+    compute_path_size_and_count,
+    extract_process_identifiers,
+    sanitize_bundle_id_for_spotlight,
+)
 from sea_otter.scanner.models import TargetMatch, ToolScanReport
 from sea_otter.scanner.ai_models import AIModelScanner
 from sea_otter.scanner.secrets import SecretAuditResult, SecretLeakAuditor
@@ -34,14 +39,16 @@ class RuleScanner:
             if env_dir and os.path.isdir(env_dir):
                 self.rules_dirs.append(env_dir)
 
-            # 2. 包内置规则目录 (pip 安装后)
-            pkg_rules = os.path.join(os.path.dirname(os.path.abspath(__file__)), "rules")
+            # 2. 包内置规则目录 (pip 安装后): sea_otter/rules
+            scanner_dir = os.path.dirname(os.path.abspath(__file__))
+            pkg_root = os.path.dirname(scanner_dir)
+            pkg_rules = os.path.join(pkg_root, "rules")
             if os.path.isdir(pkg_rules):
                 self.rules_dirs.append(pkg_rules)
 
-            # 3. 源码开发根目录 rules
-            base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-            repo_rules = os.path.join(base_dir, "rules")
+            # 3. 源码开发仓库根目录 rules/
+            repo_root = os.path.dirname(pkg_root)
+            repo_rules = os.path.join(repo_root, "rules")
             if os.path.isdir(repo_rules) and repo_rules not in self.rules_dirs:
                 self.rules_dirs.append(repo_rules)
 
@@ -50,11 +57,12 @@ class RuleScanner:
             if os.path.isdir(user_rules) and user_rules not in self.rules_dirs:
                 self.rules_dirs.append(user_rules)
 
-        self._bundle_cache: Optional[Dict[str, str]] = None
         self._state_lock = threading.RLock()
+        self._pool_local = threading.local()
         self._process_snapshot: Optional[List[str]] = None
         self._installed_bundle_ids: Optional[Set[str]] = None
         self._spotlight_cache: Dict[str, bool] = {}
+        self.load_errors: List[Tuple[str, str]] = []
 
     def _get_process_snapshot(self, refresh: bool = False) -> List[str]:
         """单次采集系统活跃进程快照 (`ps -eo pid=,command=`)，避免并发/重复 fork pgrep"""
@@ -87,9 +95,10 @@ class RuleScanner:
         self,
         path: str,
         known_subdir_stats: Optional[Dict[str, Tuple[int, int]]] = None,
+        parallel: bool = True,
     ) -> Tuple[int, int]:
         """计算单个文件或目录的大小与文件总数（基于多级 os.scandir 并发遍历与已统计子目录缓存复用）"""
-        return compute_path_size_and_count(path, known_subdir_stats=known_subdir_stats)
+        return compute_path_size_and_count(path, parallel=parallel, known_subdir_stats=known_subdir_stats)
 
     def _check_bundle_id_installed(self, bundle_id: str) -> bool:
         """检查 macOS 上是否存在该 Bundle ID 的应用（优先本地 .app 索引，必要时查询 Spotlight 并缓存）"""
@@ -103,13 +112,15 @@ class RuleScanner:
                 return self._spotlight_cache[low]
 
         found = False
-        try:
-            cmd = ["mdfind", f"kMDItemCFBundleIdentifier == '{bundle_id}'"]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
-            if res.returncode == 0 and res.stdout.strip():
-                found = True
-        except Exception:
-            found = False
+        safe_bid = sanitize_bundle_id_for_spotlight(bundle_id)
+        if safe_bid:
+            try:
+                cmd = ["mdfind", f"kMDItemCFBundleIdentifier == '{safe_bid}'"]
+                res = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+                if res.returncode == 0 and res.stdout.strip():
+                    found = True
+            except Exception:
+                found = False
 
         with self._state_lock:
             self._spotlight_cache[low] = found
@@ -118,6 +129,7 @@ class RuleScanner:
     def load_rules(self, filter_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
         """加载所有或指定 ID 的 YAML 规则，支持多目录合并与 ID 去重"""
         rule_map = {}
+        self.load_errors = []
         for r_dir in self.rules_dirs:
             if not os.path.isdir(r_dir):
                 continue
@@ -135,7 +147,8 @@ class RuleScanner:
                             # 后面的规则目录覆盖前面的同名规则
                             rule_map[rule_id] = data
                 except Exception as e:
-                    print(f"警告: 读取规则文件 {rf} 失败: {e}")
+                    self.load_errors.append((rf, str(e)))
+                    print(f"警告: 读取规则文件 {rf} 失败: {e}", file=sys.stderr)
         return list(rule_map.values())
 
     def detect_software_installed(self, rule: Dict[str, Any]) -> Tuple[bool, List[str]]:
@@ -174,14 +187,14 @@ class RuleScanner:
             return []
 
         matched = []
-        lowered_snapshot = [(line, line.lower()) for line in snapshot]
+        parsed_snapshot = [(line, extract_process_identifiers(line)) for line in snapshot]
         for pname in process_names:
             if not pname:
                 continue
-            p_low = pname.lower()
+            p_low = pname.strip().lower()
             hits = 0
-            for raw_line, low_line in lowered_snapshot:
-                if p_low in low_line:
+            for raw_line, ids in parsed_snapshot:
+                if p_low in ids:
                     matched.append(raw_line)
                     hits += 1
                     if hits >= 2:
@@ -199,6 +212,8 @@ class RuleScanner:
 
     def scan_tool(self, rule: Dict[str, Any]) -> ToolScanReport:
         """针对单个工具规则执行完整扫描 (融入 v1.1 存活交叉验证与安全防线)"""
+        # 外层 scan_all 已并行调度规则时，内层容量统计改用单线程遍历，避免嵌套线程池重复创建/销毁大量线程
+        parallel_size_scan = not getattr(self._pool_local, "in_pool", False)
         tool_id = rule.get("id", "unknown")
         name = rule.get("name", tool_id)
         category = rule.get("category", "other")
@@ -256,11 +271,15 @@ class RuleScanner:
 
         known_stats: Dict[str, Tuple[int, int]] = {}
         for cp in sorted(set(all_candidate_paths), key=lambda x: x.count(os.sep), reverse=True):
-            known_stats[cp] = self._get_path_size_and_count(cp, known_subdir_stats=known_stats)
+            known_stats[cp] = self._get_path_size_and_count(
+                cp, known_subdir_stats=known_stats, parallel=parallel_size_scan
+            )
 
         for cat_name, raw_path, item, matched_paths in expanded_specs:
             for p in matched_paths:
-                    size, count = known_stats.get(p) or self._get_path_size_and_count(p, known_subdir_stats=known_stats)
+                    size, count = known_stats.get(p) or self._get_path_size_and_count(
+                        p, known_subdir_stats=known_stats, parallel=parallel_size_scan
+                    )
                     # 执行端侧 AI 模型与权重专项嗅探 (AIModelScanner)
                     model_res = AIModelScanner.inspect_path(p)
                     is_model = item.get("is_model_weight", False) or cat_name == "ai_models" or model_res.is_model_weight
@@ -332,6 +351,7 @@ class RuleScanner:
                         tool_name=name,
                         secret_findings=secret_res.findings,
                         secret_severity=secret_res.severity,
+                        rule_safety=safety_config,
                     )
                     targets.append(t_match)
 
@@ -348,7 +368,9 @@ class RuleScanner:
                         for sp in sub_matched:
                             if not os.path.exists(sp):
                                 continue
-                            sp_size, sp_count = known_stats.get(sp) or self._get_path_size_and_count(sp, known_subdir_stats=known_stats)
+                            sp_size, sp_count = known_stats.get(sp) or self._get_path_size_and_count(
+                                sp, known_subdir_stats=known_stats, parallel=parallel_size_scan
+                            )
                             sp_model_res = AIModelScanner.inspect_path(sp)
                             sp_is_model = sub.get("is_model_weight", False) or cat_name == "ai_models" or sp_model_res.is_model_weight
                             sp_model_name = sub.get("model_name") or sp_model_res.model_name
@@ -395,6 +417,7 @@ class RuleScanner:
                                 tool_name=name,
                                 secret_findings=sp_secret_res.findings,
                                 secret_severity=sp_secret_res.severity,
+                                rule_safety=safety_config,
                             ))
 
         # 处理规则中声明的 ghost_rules.root_patterns (Schema v1.2)
@@ -424,7 +447,7 @@ class RuleScanner:
                             if entry.path in existing_resolved:
                                 continue
                             if compiled.match(entry.name):
-                                g_size, g_count = self._get_path_size_and_count(entry.path)
+                                g_size, g_count = self._get_path_size_and_count(entry.path, parallel=parallel_size_scan)
                                 g_risk_lvl, g_safe, g_reason = assess_risk_level(
                                     target_path=entry.path,
                                     software_status=preliminary_status,
@@ -454,6 +477,7 @@ class RuleScanner:
                                     ghost_type="rule_ghost",
                                     tool_id=tool_id,
                                     tool_name=name,
+                                    rule_safety=safety_config,
                                 ))
                                 existing_resolved.add(entry.path)
                 except OSError:
@@ -551,7 +575,14 @@ class RuleScanner:
             return reports
 
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            futures = [executor.submit(self.scan_tool, r) for r in rules]
+            def _run_rule_in_pool(rule: Dict[str, Any]) -> ToolScanReport:
+                self._pool_local.in_pool = True
+                try:
+                    return self.scan_tool(rule)
+                finally:
+                    self._pool_local.in_pool = False
+
+            futures = [executor.submit(_run_rule_in_pool, r) for r in rules]
             if run_root:
                 futures.append(executor.submit(lambda: RootOrphanScanner().scan()))
             if run_channels:

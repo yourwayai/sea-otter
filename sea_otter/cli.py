@@ -4,9 +4,11 @@
 """
 
 import json
+import sys
 import argparse
 from typing import List
 
+from sea_otter import __version__
 from sea_otter.scanner import RuleScanner, TargetMatch
 from sea_otter.service import (
     resolve_clean_mode,
@@ -226,7 +228,7 @@ def cmd_clean(args, scanner: RuleScanner):
 
     if slim_mode:
         print(c("✂️ [安全减负模式 (Slimming Mode)]：保留主配置与核心对话，专注释放会话大附件、过期向量嵌入库与各类缓存", Color.BOLD, Color.BRIGHT_MAGENTA))
-        print(c("🛡️ [安全保护屏障] 核心会话数据库 (cherrystudio.sqlite)、助手 Prompt 模板与 API 密钥已受到绝对保护。", Color.DIM))
+        print(c("🛡️ [安全保护屏障] 核心会话数据库、助手 Prompt 模板与 API 密钥已受到绝对保护。", Color.DIM))
         print()
     elif only_ghosts:
         print(c("👻 [根目录散落与幽灵清理模式]：专注清理 L1 极低风险的幽灵目录、散落引导图、过期死锁与骨架空目录", Color.BOLD, Color.BRIGHT_GREEN))
@@ -337,14 +339,14 @@ def cmd_clean(args, scanner: RuleScanner):
 
     print()
     print(c("═" * 68, Color.DIM))
-    print(f"✨ {c('清理完成!', Color.BOLD, Color.GREEN)} 成功处理 {c(str(success_count), Color.BOLD)}/{len(candidates)} 项，已释放空间: {c(format_size(freed_size), Color.BOLD, Color.BRIGHT_GREEN)}")
+    print(f"✨ {c('清理完成!', Color.BOLD, Color.GREEN)} 成功处理 {c(str(success_count), Color.BOLD)}/{len(candidates)} 项，已移入隔离区/废纸篓: {c(format_size(freed_size), Color.BOLD, Color.BRIGHT_GREEN)}（清空废纸篓后释放磁盘空间）")
     if cleaner.last_session_id and cleaner.last_quarantine_dir:
         print(f"📦 {c('原子隔离会话:', Color.DIM)} {c(cleaner.last_session_id, Color.CYAN)} -> {c(cleaner.last_quarantine_dir, Color.DIM)}")
         if cleaner.last_manifest_path:
             print(f"📄 {c('回滚元数据清单:', Color.DIM)} {cleaner.last_manifest_path}")
-        print(f"{c('💡 提示:', Color.DIM)} 如需一键无损恢复，请执行 {c(f'sea-otter rollback {cleaner.last_session_id}', Color.CYAN)}。")
+        print(f"{c('💡 提示:', Color.DIM)} 如需一键无损恢复，请执行 {c(f'sea-otter rollback {cleaner.last_session_id}', Color.CYAN)}（回滚前请勿清空废纸篓）。")
     else:
-        print(f"{c('💡 提示:', Color.DIM)} 所有文件已移入系统废纸篓，可在废纸篓中随时“放回原处”。")
+        print(f"{c('💡 提示:', Color.DIM)} 所有文件已移入系统废纸篓，清空废纸篓后释放磁盘空间，可在废纸篓中随时“放回原处”。")
 
 
 def cmd_rollback(args):
@@ -397,7 +399,7 @@ def cmd_rollback(args):
         else:
             print(c(f"⚠️ {msg}", Color.YELLOW))
             print(f"{c('💡 提示:', Color.DIM)} 执行 {c('sea-otter rollback --list', Color.CYAN)} 查看所有可用的历史隔离会话。")
-        return
+        sys.exit(1)
 
     items = session.get("items", [])
     pending_items = [it for it in items if not it.get("rolled_back")]
@@ -451,6 +453,8 @@ def cmd_rollback(args):
             ],
         }
         print(json.dumps(out, indent=2, ensure_ascii=False))
+        if report.failed_count > 0:
+            sys.exit(1)
         return
 
     for res in report.results:
@@ -467,6 +471,8 @@ def cmd_rollback(args):
     else:
         print(c("═" * 68, Color.DIM))
         print(f"✨ {c('回滚完成!', Color.BOLD, Color.GREEN)} 成功恢复 {c(str(report.restored_count), Color.BOLD)} 项 ({format_size(report.restored_bytes)})。")
+    if report.failed_count > 0:
+        sys.exit(1)
 
 def cmd_rules(args, scanner: RuleScanner):
     """规则管理命令"""
@@ -478,10 +484,13 @@ def cmd_rules(args, scanner: RuleScanner):
         print(f"  {'ID':<20} {'工具名称':<28} {'分类':<15} {'厂商'}")
         print("  " + "─" * 70)
         for r in rules:
-            print(f"  {c(r.get('id', ''), Color.CYAN):<20} {r.get('name', ''):<28} {r.get('category', ''):<15} {c(r.get('vendor', ''), Color.DIM)}")
+            rid_padded = f"{r.get('id', ''):<20}"
+            print(f"  {c(rid_padded, Color.CYAN)} {r.get('name', ''):<28} {r.get('category', ''):<15} {c(r.get('vendor', ''), Color.DIM)}")
         print()
     elif args.rule_action == "validate":
         print(c("🔍 正在校验所有规则文件的格式与字段完整度 (Rule Schema v1.2)...", Color.BOLD))
+        for bad_file, err in getattr(scanner, "load_errors", []):
+            print(f"  {c('✖', Color.RED)} 规则文件 [{bad_file}] 解析失败: {c(err, Color.RED)}")
         valid_count = 0
         for r in rules:
             rid = r.get("id", "unknown")
@@ -505,6 +514,8 @@ def cmd_rules(args, scanner: RuleScanner):
                 extra_str = f" [{', '.join(extras)}]" if extras else ""
                 print(f"  {c('✔', Color.GREEN)} 规则 [{c(rid, Color.CYAN)}] 校验通过 (包含 {target_count} 处目标定义){c(extra_str, Color.DIM)}")
         print(f"\n✨ 校验完毕: {valid_count}/{len(rules)} 条规则完全合规 (Rule Schema v1.2)。")
+        if valid_count < len(rules) or getattr(scanner, "load_errors", []):
+            sys.exit(1)
 
 def cmd_about():
     """打印详细的项目关于信息 (About Sea-Otter)"""
@@ -537,7 +548,7 @@ Codex, Cursor, Windsurf, Trae, Ollama 等）。但传统清理软件（如 Clean
   • {c("敏感凭据高危警示", BOLD)}：自动标记包含 API Key / 访问令牌的敏感文件，默认清理时自动跳过。
 
 {c("📌 项目元信息：", BOLD, W)}
-  • 版本号:   {c("v1.0.0 (Rule Schema v1.2)", BOLD)}
+  • 版本号:   {c(f"v{__version__} (Rule Schema v1.2)", BOLD)}
   • 开发者:   {c("YourWay AI & Sea-Otter Contributors", C)}
   • 开源协议: {c("MIT License", G)}
   • 官方网站: {c("https://sea-otter.dev.tc/", C)}
@@ -556,7 +567,8 @@ def cmd_interactive_dashboard(scanner: RuleScanner):
     print(f"  {c('2', Color.BOLD, Color.BRIGHT_GREEN)}  🛡️ 安全清理预览 (Dry-run 模拟预览哪些文件会被移入废纸篓)")
     print(f"  {c('3', Color.BOLD, Color.BRIGHT_YELLOW)}  🧹 一键清理缓存 (安全清理所有纯缓存，移入废纸篓)")
     print(f"  {c('4', Color.BOLD, Color.BRIGHT_MAGENTA)}  ✂️ 智能安全减负 (Slim Mode - 释放会话大附件与向量库，保留对话与配置)")
-    print(f"  {c('5', Color.BOLD, Color.MAGENTA)}  📋 查看收录规则 (浏览当前收录的 {len(scanner.rules_dirs)} 个规则源中的规则)")
+    rule_count = len(scanner.load_rules())
+    print(f"  {c('5', Color.BOLD, Color.MAGENTA)}  📋 查看收录规则 (浏览当前收录的 {rule_count} 条规则)")
     print(f"  {c('6', Color.BOLD, Color.BRIGHT_BLUE)}  ℹ️ 关于项目理念 (了解 Sea-Otter 诞生背景与安全设计)")
     print(f"  {c('7', Color.BOLD, Color.WHITE)}  🌐 访问官方仓库 (打开 GitHub 仓库主页)")
     print(f"  {c('q', Color.DIM)}  🚪 退出程序")
@@ -637,7 +649,7 @@ def main():
         prog="sea-otter",
         description="🦦 Sea-Otter: 面向新一代 AI 编程工具与 Agent CLI 的精细化清理与体检工具"
     )
-    parser.add_argument("--version", action="version", version="Sea-Otter v1.0.0")
+    parser.add_argument("--version", action="version", version=f"Sea-Otter v{__version__}")
 
     subparsers = parser.add_subparsers(dest="command", help="可用子命令 (留空进入交互式主菜单)")
 
@@ -645,23 +657,25 @@ def main():
     p_scan = subparsers.add_parser("scan", help="扫描系统中的 AI 开发者工具状态与残留占用")
     p_scan.add_argument("tools", nargs="*", help="指定要扫描的工具 ID (如 cursor, codex)，默认扫描全部")
     p_scan.add_argument("-a", "--all", dest="show_all", action="store_true", help="显示所有工具（包含未安装且无残留项）")
-    p_scan.add_argument("-m", "--models", action="store_true", help="仅显示本地 AI 端侧模型与权重占用")
-    p_scan.add_argument("-s", "--slim", action="store_true", help="仅查看支持安全减负的目标项 (会话大附件、向量嵌入库、缓存)")
-    p_scan.add_argument("-g", "--ghosts", action="store_true", help="仅扫描根目录散落文件、幽灵目录与骨架空目录 (L1 极低风险)")
-    p_scan.add_argument("-C", "--channels", action="store_true", help="仅检测多通道发布孤岛 (如超过 90 天未用的 Canary/Dev/Beta 测试通道)")
-    p_scan.add_argument("-A", "--associations", action="store_true", help="仅检测应用名与路径脱节的三级反向映射孤儿目录")
-    p_scan.add_argument("-S", "--secrets", action="store_true", help="仅执行敏感凭据与 API Key 深度隐私审计 (Secret Leak Warning)")
+    p_scan_mode = p_scan.add_mutually_exclusive_group()
+    p_scan_mode.add_argument("-m", "--models", action="store_true", help="仅显示本地 AI 端侧模型与权重占用")
+    p_scan_mode.add_argument("-s", "--slim", action="store_true", help="仅查看支持安全减负的目标项 (会话大附件、向量嵌入库、缓存)")
+    p_scan_mode.add_argument("-g", "--ghosts", action="store_true", help="仅扫描根目录散落文件、幽灵目录与骨架空目录 (L1 极低风险)")
+    p_scan_mode.add_argument("-C", "--channels", action="store_true", help="仅检测多通道发布孤岛 (如超过 90 天未用的 Canary/Dev/Beta 测试通道)")
+    p_scan_mode.add_argument("-A", "--associations", action="store_true", help="仅检测应用名与路径脱节的三级反向映射孤儿目录")
+    p_scan_mode.add_argument("-S", "--secrets", action="store_true", help="仅执行敏感凭据与 API Key 深度隐私审计 (Secret Leak Warning)")
     p_scan.add_argument("--json", action="store_true", help="以 JSON 格式输出扫描结果")
 
     # clean
     p_clean = subparsers.add_parser("clean", help="安全清理指定的工具残留或缓存 (移入废纸篓)")
     p_clean.add_argument("tools", nargs="*", help="指定要清理的工具 ID (可选)")
     p_clean.add_argument("-c", "--category", help="按分类过滤 (如 caches,data_and_history)")
-    p_clean.add_argument("-m", "--models", action="store_true", help="专项清理本地 AI 端侧大模型与权重文件 (保留应用主配置与在用数据)")
-    p_clean.add_argument("-s", "--slim", action="store_true", help="安全减负模式：保留主配置与核心对话，仅清理会话大附件、过期向量嵌入库与各类缓存")
-    p_clean.add_argument("-g", "--ghosts", action="store_true", help="专项清理根目录散落文件、幽灵目录与骨架空目录 (L1 极低风险)")
-    p_clean.add_argument("-C", "--channels", action="store_true", help="专项清理停用超过 90 天的测试通道孤岛 (Canary/Dev/Beta)")
-    p_clean.add_argument("-A", "--associations", action="store_true", help="专项清理三级反向映射引擎推导的已卸载应用孤儿目录")
+    p_clean_mode = p_clean.add_mutually_exclusive_group()
+    p_clean_mode.add_argument("-m", "--models", action="store_true", help="专项清理本地 AI 端侧大模型与权重文件 (保留应用主配置与在用数据)")
+    p_clean_mode.add_argument("-s", "--slim", action="store_true", help="安全减负模式：保留主配置与核心对话，仅清理会话大附件、过期向量嵌入库与各类缓存")
+    p_clean_mode.add_argument("-g", "--ghosts", action="store_true", help="专项清理根目录散落文件、幽灵目录与骨架空目录 (L1 极低风险)")
+    p_clean_mode.add_argument("-C", "--channels", action="store_true", help="专项清理停用超过 90 天的测试通道孤岛 (Canary/Dev/Beta)")
+    p_clean_mode.add_argument("-A", "--associations", action="store_true", help="专项清理三级反向映射引擎推导的已卸载应用孤儿目录")
     p_clean.add_argument("-n", "--dry-run", action="store_true", help="只读模式，仅预览待清理目标与空间，不进行实际移动")
     p_clean.add_argument("--include-l3", action="store_true", help="允许清理 L3 在用软件减负项 (如正在使用的端侧大模型、本地缓存)，默认安全跳过保护")
     p_clean.add_argument("--include-secrets", action="store_true", help="允许清理敏感凭证 (如 Token/API 密钥)，默认安全跳过")
