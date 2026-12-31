@@ -9,7 +9,7 @@ import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from sea_otter.safety import RiskLevel, assess_risk_level, normalize_path
-from sea_otter.scanner.common import compute_path_size_and_count
+from sea_otter.scanner.common import compute_path_size_and_count, process_name_matches
 from sea_otter.scanner.models import TargetMatch, ToolScanReport
 
 
@@ -295,28 +295,35 @@ class ChannelRedundancyScanner:
                     return True
         if process_name:
             if process_snapshot is not None:
-                p_low = process_name.lower()
-                return any(p_low in line.lower() for line in process_snapshot)
+                return any(process_name_matches(process_name, line) for line in process_snapshot)
             try:
                 res = subprocess.run(["pgrep", "-fl", process_name], capture_output=True, text=True, timeout=2)
                 if res.returncode == 0 and res.stdout.strip():
-                    return True
+                    return any(
+                        process_name_matches(process_name, line)
+                        for line in res.stdout.splitlines()
+                    )
             except Exception:
                 pass
         return False
 
     def _is_stable_active(self, family: Dict[str, Any], now_ts: float) -> Tuple[bool, Optional[int]]:
-        """判定产品家族主通道 (Stable) 是否正在高频/近期活跃使用"""
+        """判定产品家族主通道 (Stable) 是否正在高频/近期活跃使用（结合锁文件、进程名与数据活跃度）"""
         app_paths = family.get("stable_app_paths", [])
         data_path = family.get("stable_data_path", "")
+        stable_process_names = family.get("stable_process_names", []) or []
 
         app_exists = any(os.path.exists(normalize_path(p)) for p in app_paths if p)
         data_exists = bool(data_path and os.path.exists(normalize_path(data_path)))
         if not app_exists and not data_exists:
             return False, None
 
-        if data_exists and self._is_channel_running(normalize_path(data_path)):
+        data_norm = normalize_path(data_path) if data_exists else ""
+        if data_exists and self._is_channel_running(data_norm):
             return True, 0
+        for pname in stable_process_names:
+            if pname and self._is_channel_running(data_norm, pname, self._process_snapshot):
+                return True, 0
 
         last_ts = self.get_last_activity_ts(data_path) if data_exists else None
         if last_ts is None:

@@ -18,9 +18,13 @@ from sea_otter.safety import (
     normalize_path,
     validate_target_safety,
 )
+from sea_otter.scanner.common import (
+    compute_path_size_and_count,
+    extract_process_identifiers,
+    sanitize_bundle_id_for_spotlight,
+)
 from sea_otter.scanner.models import TargetMatch, ToolScanReport
 from sea_otter.scanner.orphans import RootOrphanScanner
-from sea_otter.scanner.channels import ChannelRedundancyScanner
 from sea_otter.scanner.secrets import SecretLeakAuditor
 
 
@@ -503,19 +507,17 @@ class AssociationEngine:
         return procs
 
     def _is_process_active(self, candidates: List[str]) -> bool:
-        """核对候选应用名或可执行名是否在活跃进程快照中"""
+        """核对候选应用名或可执行名是否在活跃进程快照中（按可执行身份精确匹配）"""
         procs = self._get_process_snapshot()
         if not procs:
             return False
-        lowered_procs = [p.lower() for p in procs]
+        parsed = [extract_process_identifiers(p) for p in procs]
         for cand in candidates:
             if not cand or len(cand) < 2:
                 continue
-            cl = cand.lower()
-            for pl in lowered_procs:
-                base = os.path.basename(pl)
-                if cl == base or cl in pl:
-                    return True
+            cl = cand.strip().lower()
+            if any(cl in ids for ids in parsed):
+                return True
         return False
 
     def _has_active_lock(self, dirpath: str) -> bool:
@@ -558,18 +560,20 @@ class AssociationEngine:
 
         found = False
         app_path = ""
-        try:
-            res = subprocess.run(
-                ["mdfind", f"kMDItemCFBundleIdentifier == '{bundle_id}'"],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                found = True
-                app_path = res.stdout.strip().splitlines()[0].strip()
-        except Exception:
-            found = False
+        safe_bid = sanitize_bundle_id_for_spotlight(bundle_id)
+        if safe_bid:
+            try:
+                res = subprocess.run(
+                    ["mdfind", f"kMDItemCFBundleIdentifier == '{safe_bid}'"],
+                    capture_output=True,
+                    text=True,
+                    timeout=2,
+                )
+                if res.returncode == 0 and res.stdout.strip():
+                    found = True
+                    app_path = res.stdout.strip().splitlines()[0].strip()
+            except Exception:
+                found = False
 
         self._spotlight_cache[low] = found
         if found:
@@ -877,7 +881,7 @@ class AssociationEngine:
                 if res.status != "orphaned":
                     continue
 
-                size_bytes, file_count = ChannelRedundancyScanner._compute_path_size_and_count(entry.path)
+                size_bytes, file_count = compute_path_size_and_count(entry.path)
                 secret_res = SecretLeakAuditor.inspect_path(entry.path)
                 risk_lvl, is_safe, safety_reason = assess_risk_level(
                     target_path=entry.path,

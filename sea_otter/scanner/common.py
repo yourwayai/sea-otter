@@ -4,10 +4,87 @@
 """
 
 import os
+import re
 import threading
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
+
+_PID_PREFIX_RE = re.compile(r"^\s*\d+\s+")
+_APP_BUNDLE_RE = re.compile(r"(?:^|/)([^/\s][^/]*?)\.app(?:/|$|\s)")
+_MACOS_EXE_RE = re.compile(r"/Contents/MacOS/(.+)$")
+_SCRIPT_EXTS = (".py", ".sh", ".js", ".rb", ".pl", ".mjs", ".cjs")
+
+
+def extract_process_identifiers(command_line: str) -> Set[str]:
+    """提取进程命令行中可用于身份精确比对的标识集合（全部小写）。
+
+    覆盖：.app bundle 名、/Contents/MacOS/<exe>、argv[0] basename，
+    以及解释器/包装器启动的脚本或模块名（python3 foo.py、python3 -m pkg.mod、bash x.sh）。
+    仅做完整标识相等比对，不做任意子串匹配，避免短名（jan/idea/lms/warp/zed/arc/dia/5ire/lark 等）误报。
+    """
+    if not command_line:
+        return set()
+    line = _PID_PREFIX_RE.sub("", command_line.strip(), count=1)
+    ids: Set[str] = set()
+
+    for m in _APP_BUNDLE_RE.finditer(line):
+        stem = m.group(1).strip().lower()
+        if stem:
+            ids.add(stem)
+    for m in _MACOS_EXE_RE.finditer(line):
+        # 逐词累积生成可执行名前缀，支持带空格的可执行名（如 Code Helper / Jan Helper）；
+        # 遇到以 - 开头的参数 token 即停止，避免把命令行参数误当可执行名。
+        exe_rest = m.group(1).strip().lower()
+        acc: List[str] = []
+        for tok in exe_rest.split():
+            if tok.startswith("-"):
+                break
+            acc.append(tok)
+            ids.add(" ".join(acc))
+
+    tokens = line.split()
+    if not tokens:
+        return ids
+
+    base0 = os.path.basename(tokens[0].rstrip("/"))
+    if base0:
+        ids.add(base0.lower())
+
+    # 解释器/包装器启动脚本：python3 script.py / python3 -m module / bash script.sh
+    for i, tok in enumerate(tokens[1:], start=1):
+        if tok == "-m" and i + 1 < len(tokens):
+            mod = tokens[i + 1].strip().lower()
+            if mod:
+                ids.add(mod)
+            continue
+        if tok.startswith("-"):
+            continue
+        if tok.lower().endswith(_SCRIPT_EXTS):
+            base = os.path.basename(tok.rstrip("/"))
+            ids.add(base.lower())
+            stem = os.path.splitext(base)[0]
+            if stem:
+                ids.add(stem.lower())
+    return ids
+
+
+def process_name_matches(process_name: str, command_line: str) -> bool:
+    """判断进程名是否与给定命令行/comm 快照行对应的可执行身份精确匹配"""
+    pname = (process_name or "").strip().lower()
+    if not pname:
+        return False
+    return pname in extract_process_identifiers(command_line)
+
+
+_BUNDLE_ID_SAFE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+
+
+def sanitize_bundle_id_for_spotlight(bundle_id: str) -> Optional[str]:
+    """校验 Bundle ID 字符集并转义 Spotlight 查询字面量；含非法字符（引号/反斜杠/空格等）时返回 None。"""
+    if not bundle_id or not _BUNDLE_ID_SAFE_RE.match(bundle_id):
+        return None
+    return bundle_id.replace("\\", "\\\\").replace("'", "\\'")
 
 
 def _scandir_subtree_size_and_count(

@@ -4,6 +4,7 @@
 避免两套入口各自维护一份实现导致行为漂移。
 """
 
+import os
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
@@ -71,6 +72,11 @@ def resolve_clean_mode(
     return "default"
 
 
+def _path_segments_lower(path: str) -> set:
+    """将路径按分隔符拆分为小写路径段集合，用于精确匹配目录名而非任意子串。"""
+    return {seg.lower() for seg in path.replace("\\", "/").split("/") if seg}
+
+
 def is_slim_target(t: TargetMatch) -> bool:
     """判定目标是否属于安全减负 (--slim) 范围：纯缓存、会话大附件、向量库与工具链。"""
     if t.category in ("credentials", "configs") or t.contains_secrets:
@@ -78,14 +84,15 @@ def is_slim_target(t: TargetMatch) -> bool:
     lower_path = t.resolved_path.lower()
     if any(lower_path.endswith(ext) for ext in (".sqlite", ".sqlite3", ".db", ".plist")):
         return False
+    segments = _path_segments_lower(t.resolved_path)
     return bool(
         t.prunable
         or t.is_model_weight
         or t.category in ("caches", "ai_models")
-        or "files" in lower_path
-        or "knowledgebase" in lower_path
-        or "indexeddb" in lower_path
-        or "toolchain" in lower_path
+        or "files" in segments
+        or "knowledgebase" in segments
+        or "indexeddb" in segments
+        or "toolchain" in segments
     )
 
 
@@ -158,6 +165,20 @@ class CleanSelection:
     skipped_secrets_count: int = 0
 
 
+def _dedupe_overlapping_candidates(candidates: Sequence[TargetMatch]) -> List[TargetMatch]:
+    """去除父子路径重叠：父目录已入选时移除其子路径，避免 dry-run 重复统计空间及清理冲突。"""
+    paths = [os.path.normpath(t.resolved_path) for t in candidates]
+    kept: List[TargetMatch] = []
+    for norm, t in zip(paths, candidates):
+        is_nested = any(
+            other != norm and norm.startswith(other + os.sep)
+            for other in paths
+        )
+        if not is_nested:
+            kept.append(t)
+    return kept
+
+
 def select_clean_candidates(
     reports: Sequence[ToolScanReport],
     *,
@@ -210,4 +231,5 @@ def select_clean_candidates(
 
             selection.candidates.append(t)
 
+    selection.candidates = _dedupe_overlapping_candidates(selection.candidates)
     return selection
