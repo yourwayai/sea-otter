@@ -352,3 +352,91 @@ class TestAppleScriptEscaping(unittest.TestCase):
         raw = '/Users/test/My "Weird" \\ Folder'
         escaped = SafeCleaner._escape_applescript_string(raw)
         self.assertEqual(escaped, '/Users/test/My \\"Weird\\" \\\\ Folder')
+
+
+class TestBatch2SafetyHardening(unittest.TestCase):
+    """Batch 2: 回滚覆盖安全校验与 rule_safety 透传"""
+
+    def test_rollback_overwrite_refuses_protected_target(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            app_support = os.path.join(tmp_dir, "Users", "tester", "Library", "Application Support")
+            trash_dir = os.path.join(tmp_dir, "Users", "tester", ".Trash")
+            os.makedirs(app_support)
+            os.makedirs(trash_dir)
+
+            victim = os.path.join(app_support, "orphan.log")
+            with open(victim, "w", encoding="utf-8") as f:
+                f.write("quarantine_me")
+
+            target = TargetMatch(
+                category="caches",
+                raw_path=victim,
+                resolved_path=victim,
+                description="log",
+                size_bytes=13,
+                file_count=1,
+                contains_secrets=False,
+                is_model_weight=False,
+                default_selected=True,
+                is_safe=True,
+                safety_reason="L1",
+                risk_level=RiskLevel.L1_SAFE.value,
+                tool_id="demo",
+                tool_name="Demo",
+            )
+            cleaner = SafeCleaner(use_trash=True, use_quarantine=True, quarantine_base_dir=trash_dir)
+            cleaner.clean_targets([target], dry_run=False)
+
+            # 构造被篡改的 manifest：original_path 指向受保护的系统红线路径，且该路径已存在
+            protected_dir = os.path.join(tmp_dir, "Library", "Application Support", "com.apple.TCC")
+            os.makedirs(protected_dir)
+            protected_file = os.path.join(protected_dir, "TCC.db")
+            with open(protected_file, "w", encoding="utf-8") as f:
+                f.write("must_not_be_deleted")
+
+            qm = QuarantineManager(quarantine_base_dir=trash_dir)
+            with open(cleaner.last_manifest_path, "r", encoding="utf-8") as f:
+                manifest = json.load(f)
+            manifest["items"][0]["original_path"] = protected_file
+            qm.write_manifest(cleaner.last_quarantine_dir, manifest)
+
+            report = qm.rollback_session(cleaner.last_session_id, dry_run=False, overwrite=True)
+            self.assertEqual(report.failed_count, 1)
+            self.assertIn("拒绝覆盖受保护路径", report.results[0].message)
+            self.assertTrue(os.path.isfile(protected_file), "受保护路径不得被覆盖删除")
+            with open(protected_file, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read(), "must_not_be_deleted")
+
+    def test_cleaner_precheck_honors_rule_safety_exclude_paths(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            trash_dir = os.path.join(tmp_dir, ".Trash")
+            protected_dir = os.path.join(tmp_dir, "MyProject")
+            os.makedirs(trash_dir)
+            os.makedirs(protected_dir)
+            excluded_file = os.path.join(protected_dir, "important.txt")
+            with open(excluded_file, "w", encoding="utf-8") as f:
+                f.write("keep me")
+
+            target = TargetMatch(
+                category="caches",
+                raw_path=excluded_file,
+                resolved_path=excluded_file,
+                description="cache in excluded path",
+                size_bytes=7,
+                file_count=1,
+                contains_secrets=False,
+                is_model_weight=False,
+                default_selected=True,
+                is_safe=True,
+                safety_reason="L2",
+                risk_level=RiskLevel.L2_ORPHAN.value,
+                tool_id="demo",
+                tool_name="Demo",
+                rule_safety={"exclude_paths": [protected_dir]},
+            )
+            cleaner = SafeCleaner(use_trash=True, use_quarantine=True, quarantine_base_dir=trash_dir)
+            res = cleaner.clean_target(target, dry_run=False)
+            self.assertFalse(res.success)
+            self.assertEqual(res.method_used, "blocked")
+            self.assertIn("严格排除路径", res.message)
+            self.assertTrue(os.path.isfile(excluded_file), "规则排除路径内的文件应被硬拦截")

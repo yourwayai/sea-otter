@@ -991,3 +991,280 @@ class TestScannerPerformanceAndConcurrency(unittest.TestCase):
             self.assertEqual(by_path[child_b], 256)
             self.assertEqual(by_path[parent], 1408)
             self.assertEqual(report.total_size_bytes, 1408)
+
+
+class TestProcessNameMatching(unittest.TestCase):
+    """进程名匹配必须按可执行身份精确比对，消除短名子串误报（避免误触发 L4 锁定）"""
+
+    def _scanner_with_snapshot(self, snapshot):
+        scanner = RuleScanner()
+        scanner._process_snapshot = list(snapshot)
+        return scanner
+
+    def test_short_name_substring_false_positives_eliminated(self):
+        cases = [
+            ("jan", "  1234 node django-server.js"),
+            ("idea", "  1235 vim my-idea-notes.md"),
+            ("lms", "  1236 less films.txt"),
+            ("warp", "  1237 /Applications/Cloudflare WARP.app/Contents/MacOS/Cloudflare WARP"),
+            ("Warp", "  1238 /Applications/Cloudflare WARP.app"),
+            ("zed", "  1239 /usr/bin/python3 -m sea_otter.cli scan zed"),
+            ("zed", "  1240 /usr/bin/python3 foo.py --initialized"),
+            ("idea", "  1241 /usr/bin/python3 foo.py --initialized"),
+            ("arc", "  1242 /usr/bin/python3 search_archive.py"),
+            ("dia", "  1243 /usr/bin/python3 diagnose.py"),
+            ("5ire", "  1244 /usr/bin/python3 firebase_deploy.py"),
+            ("lark", "  1245 /usr/bin/python3 clark_kent.py"),
+        ]
+        for pname, line in cases:
+            scanner = self._scanner_with_snapshot([line])
+            self.assertEqual(
+                scanner._check_running_processes([pname]),
+                [],
+                f"命令行 {line!r} 不应误匹配进程名 {pname!r}",
+            )
+
+    def test_real_running_apps_still_matched(self):
+        cases = [
+            ("Jan", "  2001 /Applications/Jan.app/Contents/MacOS/Jan"),
+            ("Warp", "  2002 /Applications/Warp.app/Contents/MacOS/stable --login-shell"),
+            ("zed", "  2003 /Applications/Zed.app/Contents/MacOS/zed"),
+            ("idea", "  2004 /Applications/IntelliJ IDEA.app/Contents/MacOS/idea"),
+            ("Lark", "  2005 /Applications/Lark.app/Contents/MacOS/Lark"),
+            ("5ire", "  2006 /Applications/5ire.app/Contents/MacOS/5ire"),
+            ("Arc", "  2007 /Applications/Arc.app/Contents/MacOS/Arc"),
+            ("Dia", "  2008 /Applications/Dia.app/Contents/MacOS/Dia"),
+            ("lms", "  2009 /usr/local/bin/lms server start"),
+            ("hermes_cli", "  2010 /usr/bin/python3 /opt/hermes/hermes_cli.py --serve"),
+            ("browser_harness.daemon", "  2011 /usr/bin/python3 -m browser_harness.daemon"),
+            ("process_supervisor.sh", "  2012 /bin/bash /opt/hermes/process_supervisor.sh"),
+        ]
+        for pname, line in cases:
+            scanner = self._scanner_with_snapshot([line])
+            hits = scanner._check_running_processes([pname])
+            self.assertEqual(hits, [line], f"真实运行进程 {line!r} 应匹配进程名 {pname!r}")
+
+    def test_association_engine_process_match_precision(self):
+        procs = [
+            "/Applications/Cloudflare WARP.app/Contents/MacOS/warp-svc",
+            "/usr/bin/vim",
+        ]
+        engine = AssociationEngine(rules=[], running_processes=procs)
+        self.assertFalse(engine._is_process_active(["Warp"]))
+        self.assertFalse(engine._is_process_active(["idea"]))
+        engine_active = AssociationEngine(
+            rules=[],
+            running_processes=["/Applications/Jan.app/Contents/MacOS/Jan"],
+        )
+        self.assertTrue(engine_active._is_process_active(["Jan"]))
+
+    def test_channel_running_check_precision(self):
+        snapshot = ["  3001 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+        self.assertFalse(
+            ChannelRedundancyScanner._is_channel_running("/nonexistent", "Google Chrome Canary", snapshot)
+        )
+        snapshot_hit = ["  3002 /Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary --type=gpu"]
+        self.assertTrue(
+            ChannelRedundancyScanner._is_channel_running("/nonexistent", "Google Chrome Canary", snapshot_hit)
+        )
+
+
+class TestSpotlightQuerySanitization(unittest.TestCase):
+    """mdfind 查询中的 Bundle ID 必须校验字符集/转义，特殊字符不得破坏查询语法"""
+
+    def test_sanitize_bundle_id_for_spotlight(self):
+        from sea_otter.scanner.common import sanitize_bundle_id_for_spotlight
+        self.assertEqual(sanitize_bundle_id_for_spotlight("com.example.App-1_2"), "com.example.App-1_2")
+        self.assertIsNone(sanitize_bundle_id_for_spotlight("com.example.bad'id"))
+        self.assertIsNone(sanitize_bundle_id_for_spotlight("com.example.bad\\id"))
+        self.assertIsNone(sanitize_bundle_id_for_spotlight("com.example.' && kMDItemFSName == '*"))
+        self.assertIsNone(sanitize_bundle_id_for_spotlight(""))
+
+    def test_rule_scanner_skips_mdfind_for_unsafe_bundle_id(self):
+        from unittest import mock
+        scanner = RuleScanner()
+        scanner._installed_bundle_ids = set()
+        with mock.patch("sea_otter.scanner.rules.subprocess.run") as mock_run:
+            self.assertFalse(scanner._check_bundle_id_installed("bad'id && kMDItemFSName == '*"))
+            mock_run.assert_not_called()
+
+    def test_association_engine_skips_mdfind_for_unsafe_bundle_id(self):
+        from unittest import mock
+        engine = AssociationEngine(rules=[], use_spotlight=True)
+        engine._bundle_index = {}
+        engine._name_index = {}
+        engine._apps_indexed = True
+        with mock.patch("sea_otter.scanner.associations.subprocess.run") as mock_run:
+            self.assertIsNone(engine._is_bundle_id_installed("bad'id"))
+            mock_run.assert_not_called()
+
+
+class TestBatch3PerformanceAndAlignment(unittest.TestCase):
+    """Batch 3: 嵌套线程池消除、骨架目录工作区探测、模型识别边界与版本号统一"""
+
+    def test_scan_all_avoids_nested_thread_pool(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rules_dir = os.path.join(tmp_dir, "rules")
+            os.makedirs(rules_dir)
+            for tid in ("pool-tool-a", "pool-tool-b"):
+                data_dir = os.path.join(tmp_dir, "data", tid)
+                os.makedirs(data_dir)
+                with open(os.path.join(data_dir, "payload.bin"), "wb") as f:
+                    f.write(b"x" * 64)
+                with open(os.path.join(rules_dir, f"{tid}.yaml"), "w", encoding="utf-8") as f:
+                    yaml.safe_dump({
+                        "id": tid,
+                        "name": tid,
+                        "category": "desktop-agent",
+                        "vendor": "Test",
+                        "targets": {"caches": [{"path": data_dir, "description": "cache"}]},
+                    }, f)
+
+            scanner = RuleScanner(rules_dir=rules_dir)
+            import sea_otter.scanner.rules as rules_mod
+            orig = rules_mod.compute_path_size_and_count
+            calls = []
+
+            def recording(path, parallel=True, known_subdir_stats=None):
+                calls.append(parallel)
+                return orig(path, parallel=parallel, known_subdir_stats=known_subdir_stats)
+
+            with mock.patch.object(rules_mod, "compute_path_size_and_count", side_effect=recording):
+                scanner.scan_all(
+                    include_root_orphans=False,
+                    include_channel_redundancy=False,
+                    include_associations=False,
+                    max_workers=2,
+                )
+            self.assertTrue(calls)
+            self.assertTrue(all(p is False for p in calls), f"外层并行时内层不应再创建线程池: {calls}")
+
+            calls.clear()
+            with mock.patch.object(rules_mod, "compute_path_size_and_count", side_effect=recording):
+                scanner.scan_all(
+                    include_root_orphans=False,
+                    include_channel_redundancy=False,
+                    include_associations=False,
+                    max_workers=1,
+                )
+            self.assertTrue(calls)
+            self.assertTrue(all(p is True for p in calls), f"串行扫描时内层应保持并行统计: {calls}")
+
+    def test_skeleton_dir_detects_nested_workspace_indicators(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            empty_dir = os.path.join(tmp_dir, "empty_skeleton")
+            os.makedirs(os.path.join(empty_dir, "a", "b"))
+            is_sk, _, _ = RootOrphanScanner.inspect_skeleton_dir(empty_dir)
+            self.assertTrue(is_sk)
+
+            repo_dir = os.path.join(tmp_dir, "has_git")
+            os.makedirs(os.path.join(repo_dir, "a", "b", ".git"))
+            is_sk2, _, _ = RootOrphanScanner.inspect_skeleton_dir(repo_dir)
+            self.assertFalse(is_sk2, "嵌套 .git 目录不得被判定为骨架空目录")
+
+            obsidian_dir = os.path.join(tmp_dir, "has_obsidian")
+            os.makedirs(os.path.join(obsidian_dir, "notes", ".obsidian"))
+            is_sk3, _, _ = RootOrphanScanner.inspect_skeleton_dir(obsidian_dir)
+            self.assertFalse(is_sk3, "嵌套 .obsidian 目录不得被判定为骨架空目录")
+
+    def test_pth_nonexistent_file_not_model(self):
+        is_model, fmt = AIModelScanner.is_model_file("/nonexistent/path/missing.pth")
+        self.assertFalse(is_model)
+        self.assertIsNone(fmt)
+
+    def test_non_model_extensions_fast_skip(self):
+        with tempfile.NamedTemporaryFile(suffix=".json", mode="wb") as tmp:
+            tmp.write(b"GGUF" + b"\x00" * 64)
+            tmp.flush()
+            is_model, _ = AIModelScanner.is_model_file(tmp.name)
+            self.assertFalse(is_model, "非模型扩展名应快速跳过，不做 GGUF Magic 嗅探")
+
+    def test_version_single_source(self):
+        from sea_otter import __version__
+        from sea_otter import mcp_server
+        from sea_otter import ui
+        self.assertEqual(mcp_server.SERVER_VERSION, __version__)
+        self.assertEqual(mcp_server.SeaOtterMCPService.get_tool_definitions()[0]["name"], "sea_otter_scan")
+        # ui 横幅输出应包含统一版本号
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            ui.print_banner(full=True)
+        self.assertIn(f"v{__version__}", buf.getvalue())
+
+    def test_channel_stable_active_uses_process_names(self):
+        """主通道进程正在运行时，即使数据目录陈旧也应判定为活跃"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            base = os.path.join(tmp_dir, "Library", "Application Support")
+            stable_data = os.path.join(base, "Google", "Chrome")
+            canary_data = os.path.join(base, "Google", "Chrome Canary")
+            os.makedirs(stable_data)
+            os.makedirs(canary_data)
+            stale_ts = 1_800_000_000.0 - 120 * 86400
+            for d in (stable_data, canary_data):
+                os.utime(d, (stale_ts, stale_ts))
+            rule = {
+                "id": "google-chrome",
+                "name": "Google Chrome",
+                "category": "browser",
+                "detection": {"app_paths": []},
+                "protection": {"process_names": ["Google Chrome"]},
+                "channels": {
+                    "current_channel": "stable",
+                    "stable_data_path": stable_data,
+                    "related_channels": [
+                        {"id": "chrome-canary", "name": "Chrome Canary", "channel": "canary", "data_path": canary_data}
+                    ],
+                },
+                "targets": {"caches": [{"path": canary_data, "description": "c"}]},
+            }
+            snapshot = ["  4001 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+            report = ChannelRedundancyScanner(
+                rules=[rule], now=1_800_000_000.0, process_snapshot=snapshot
+            ).scan()
+            by_path = {t.resolved_path: t for t in report.targets}
+            self.assertIn(canary_data, by_path, "主通道进程运行时，陈旧测试通道应被识别为孤岛")
+
+class TestSpacedExecutableNameMatching(unittest.TestCase):
+    """带空格的可执行名应通过 /Contents/MacOS/ 逐词前缀精确匹配命中"""
+
+    def _scanner_with_snapshot(self, snapshot):
+        scanner = RuleScanner()
+        scanner._process_snapshot = list(snapshot)
+        return scanner
+
+    def test_spaced_executable_names_matched(self):
+        """带空格的可执行名（无独立 .app bundle 时）应通过逐词前缀匹配命中"""
+        cases = [
+            ("Jan Helper", "  2013 /Applications/Jan.app/Contents/MacOS/Jan Helper"),
+            (
+                "Code Helper",
+                "  2014 /Applications/Visual Studio Code.app/Contents/Frameworks/"
+                "Code Helper (Renderer).app/Contents/MacOS/Code Helper (Renderer) --type=renderer",
+            ),
+            (
+                "LM Studio Helper",
+                "  2015 /Applications/LM Studio.app/Contents/Frameworks/"
+                "LM Studio Helper.app/Contents/MacOS/LM Studio Helper",
+            ),
+            ("Electron", "  2016 /Applications/Visual Studio Code.app/Contents/MacOS/Electron --v8-snapshot"),
+        ]
+        for pname, line in cases:
+            scanner = self._scanner_with_snapshot([line])
+            self.assertEqual(scanner._check_running_processes([pname]), [line], f"{pname!r} 应命中 {line!r}")
+
+    def test_macos_exe_prefixes_never_capture_flags(self):
+        """flag 后的参数 token 不应被当作可执行名前缀，但可执行名本身应命中"""
+        scanner = self._scanner_with_snapshot([
+            "  2017 /Applications/IntelliJ IDEA.app/Contents/MacOS/idea --remote-server idea-extra"
+        ])
+        self.assertEqual(scanner._check_running_processes(["idea"]), [scanner._process_snapshot[0]])
+        self.assertEqual(scanner._check_running_processes(["remote-server"]), [])
+        self.assertEqual(scanner._check_running_processes(["idea-extra"]), [])
+        scanner2 = self._scanner_with_snapshot([
+            "  2018 /Applications/Some App.app/Contents/MacOS/RealName --mode jan"
+        ])
+        self.assertEqual(scanner2._check_running_processes(["jan"]), [])
+        self.assertEqual(scanner2._check_running_processes(["RealName"]), [scanner2._process_snapshot[0]])

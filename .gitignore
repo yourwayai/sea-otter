@@ -21,3 +21,6 @@ htmlcov/
 
 # Linter cache
 .ruff_cache/
+
+# Local WorkBuddy agent workspace data (memory/logs, not part of the package)
+.workbuddy-ai/

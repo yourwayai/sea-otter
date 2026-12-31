@@ -76,6 +76,10 @@
           "type": "string",
           "description": "Release channel identifier of this rule (e.g. 'stable', 'canary', 'beta', 'dev')"
         },
+        "stable_data_path": {
+          "type": "string",
+          "description": "Application data directory path of the stable/main channel"
+        },
         "related_channels": {
           "type": "array",
           "description": "Other release channels in the same product family",
@@ -98,6 +102,14 @@
               "data_path": {
                 "type": "string",
                 "description": "Application data directory path for this channel"
+              },
+              "cache_path": {
+                "type": "string",
+                "description": "Cache directory path for this channel (defaults to ~/Library/Caches equivalent)"
+              },
+              "process_name": {
+                "type": "string",
+                "description": "Process name used to detect whether this channel is currently running"
               },
               "app_bundle_id": {
                 "type": "string",
