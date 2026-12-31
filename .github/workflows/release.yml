@@ -51,18 +51,6 @@ jobs:
           name: sea-otter-python-dist
           path: dist/*
 
-      - name: Publish to PyPI (when PYPI_API_TOKEN secret is set on tag push)
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TWINE_USERNAME: __token__
-          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-        run: |
-          if [ -n "$TWINE_PASSWORD" ]; then
-            twine upload dist/*
-          else
-            echo "PYPI_API_TOKEN secret not configured; skipping PyPI upload."
-          fi
-
       - name: Create or update GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -74,3 +62,30 @@ jobs:
           else
             gh release create "$TAG" dist/* --title "Sea-Otter $TAG" --generate-notes
           fi
+
+  # PyPI Trusted Publishing (OIDC)：无需任何 API Token Secret。
+  # pypa/gh-action-pypi-publish 基于 Docker，只能在 Linux runner 上运行，
+  # 且官方建议构建与发布分离，故独立成 job 并从 macOS 构建 job 下载产物。
+  # 前置条件：需在 PyPI 配置 Trusted Publisher（owner=yourwayai, repo=sea-otter,
+  # workflow=release.yml, environment=pypi；首次发布前先建 Pending Publisher）。
+  publish-pypi:
+    name: Publish to PyPI (Trusted Publishing)
+    needs: build-dist
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/sea-otter
+    permissions:
+      # IMPORTANT: this permission is mandatory for Trusted Publishing
+      id-token: write
+
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v7
+        with:
+          name: sea-otter-python-dist
+          path: dist
+
+      - name: Publish package distributions to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
