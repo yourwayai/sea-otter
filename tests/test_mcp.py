@@ -214,3 +214,140 @@ class TestMCPServer(unittest.TestCase):
         self.assertEqual(len(out_lines), 2)
         self.assertEqual(out_lines[0]["result"]["serverInfo"]["name"], "sea-otter-mcp")
         self.assertEqual(len(out_lines[1]["result"]["tools"]), 3)
+
+
+class TestMCPBatch2Hardening(unittest.TestCase):
+    """Batch 2: Content-Length 字节读取/长度防护 与 rollback overwrite 确认门禁"""
+
+    def test_content_length_reads_utf8_bytes_binary_stream(self):
+        server = MCPStdioServer()
+        req = json.dumps(
+            {"jsonrpc": "2.0", "id": 7, "method": "ping", "params": {"note": "中文参数测试"}},
+            ensure_ascii=False,
+        )
+        body = req.encode("utf-8")
+        framed = f"Content-Length: {len(body)}\r\n\r\n".encode("utf-8") + body
+        out_buf = io.StringIO()
+        server.serve(stdin=io.BytesIO(framed), stdout=out_buf)
+        lines = [json.loads(line) for line in out_buf.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["id"], 7)
+        self.assertEqual(lines[0]["result"], {})
+
+    def test_content_length_reads_utf8_bytes_text_stream(self):
+        server = MCPStdioServer()
+        req = json.dumps(
+            {"jsonrpc": "2.0", "id": 8, "method": "ping", "params": {"note": "中文参数测试"}},
+            ensure_ascii=False,
+        )
+        byte_len = len(req.encode("utf-8"))
+        self.assertNotEqual(byte_len, len(req), "测试数据应包含多字节中文字符")
+        framed = f"Content-Length: {byte_len}\r\n\r\n{req}"
+        out_buf = io.StringIO()
+        server.serve(stdin=io.StringIO(framed), stdout=out_buf)
+        lines = [json.loads(line) for line in out_buf.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["id"], 8)
+
+    def test_negative_zero_and_oversized_content_length_rejected(self):
+        for header in [
+            b"Content-Length: -5\r\n\r\n",
+            b"Content-Length: 0\r\n\r\n",
+            b"Content-Length: 999999999\r\n\r\n",
+        ]:
+            server = MCPStdioServer()
+            out_buf = io.StringIO()
+            server.serve(stdin=io.BytesIO(header), stdout=out_buf)
+            self.assertEqual(out_buf.getvalue(), "", f"非法长度 {header!r} 不应产生响应或读到 EOF 阻塞")
+
+    def test_rollback_overwrite_requires_confirm(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rules_dir = os.path.join(tmp_dir, "rules")
+            trash_dir = os.path.join(tmp_dir, ".Trash")
+            app_dir = os.path.join(tmp_dir, "Users", "tester", "Library", "Application Support", "McpRb")
+            cache_dir = os.path.join(app_dir, "Cache")
+            os.makedirs(rules_dir)
+            os.makedirs(trash_dir)
+            os.makedirs(cache_dir)
+            cache_file = os.path.join(cache_dir, "bundle.cache")
+            with open(cache_file, "wb") as f:
+                f.write(b"original-bytes")
+
+            rule_yaml = {
+                "id": "mcp-rb",
+                "name": "MCP Rollback Demo",
+                "category": "desktop-agent",
+                "vendor": "Demo",
+                "targets": {"caches": [{"path": cache_dir, "description": "cache"}]},
+            }
+            with open(os.path.join(rules_dir, "mcp-rb.yaml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump(rule_yaml, f, allow_unicode=True)
+
+            service = SeaOtterMCPService(
+                scanner_factory=lambda: RuleScanner(rules_dir=rules_dir),
+                cleaner_factory=lambda: SafeCleaner(use_trash=True, use_quarantine=True, quarantine_base_dir=trash_dir),
+                quarantine_factory=lambda: QuarantineManager(quarantine_base_dir=trash_dir),
+            )
+            server = MCPStdioServer(service=service)
+
+            clean_resp = server.handle_message({
+                "jsonrpc": "2.0",
+                "id": 20,
+                "method": "tools/call",
+                "params": {
+                    "name": "sea_otter_clean",
+                    "arguments": {"tools": ["mcp-rb"], "dry_run": False, "confirm": True},
+                },
+            })
+            clean_payload = json.loads(clean_resp["result"]["content"][0]["text"])
+            session_id = clean_payload["session_id"]
+            self.assertIsNotNone(session_id)
+            self.assertFalse(os.path.exists(cache_dir))
+
+            # 原路径被新内容占用
+            os.makedirs(cache_dir)
+            with open(cache_file, "w", encoding="utf-8") as f:
+                f.write("new-content")
+
+            # 未确认：返回预览/提示，不覆盖删除
+            gate_resp = server.handle_message({
+                "jsonrpc": "2.0",
+                "id": 21,
+                "method": "tools/call",
+                "params": {
+                    "name": "sea_otter_rollback",
+                    "arguments": {
+                        "action": "restore",
+                        "session_id": session_id,
+                        "dry_run": False,
+                        "overwrite": True,
+                    },
+                },
+            })
+            gate_payload = json.loads(gate_resp["result"]["content"][0]["text"])
+            self.assertTrue(gate_payload["needs_confirmation"])
+            self.assertTrue(gate_payload["is_dry_run"])
+            with open(cache_file, "r", encoding="utf-8") as f:
+                self.assertEqual(f.read(), "new-content")
+
+            # 显式确认后覆盖恢复
+            confirm_resp = server.handle_message({
+                "jsonrpc": "2.0",
+                "id": 22,
+                "method": "tools/call",
+                "params": {
+                    "name": "sea_otter_rollback",
+                    "arguments": {
+                        "action": "restore",
+                        "session_id": session_id,
+                        "dry_run": False,
+                        "overwrite": True,
+                        "confirm": True,
+                    },
+                },
+            })
+            confirm_payload = json.loads(confirm_resp["result"]["content"][0]["text"])
+            self.assertTrue(confirm_payload["success"])
+            self.assertEqual(confirm_payload["restored_count"], 1)
+            with open(cache_file, "rb") as f:
+                self.assertEqual(f.read(), b"original-bytes")

@@ -2,6 +2,7 @@
 Sea-Otter 测试: 规则库与 Rule Schema v1.2 规范校验测试
 """
 
+import os
 import unittest
 
 from sea_otter.scanner import RuleScanner
@@ -14,6 +15,18 @@ class TestRules(unittest.TestCase):
 
     def test_rules_loaded(self):
         self.assertGreaterEqual(len(self.rules), 12, "规则库收录数量应不少于 12 款主流工具")
+
+    def test_rules_dirs_layout(self):
+        """防止 RuleScanner 规则目录 __file__ 层级回退错位"""
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        pkg_rules = os.path.abspath(os.path.join(repo_root, "sea_otter", "rules"))
+        repo_rules = os.path.abspath(os.path.join(repo_root, "rules"))
+        wrong_rules = os.path.abspath(os.path.join(repo_root, "sea_otter", "scanner", "rules"))
+        dirs = [os.path.abspath(d) for d in self.scanner.rules_dirs]
+        self.assertIn(pkg_rules, dirs, "应包含包内置规则目录 sea_otter/rules")
+        self.assertIn(repo_rules, dirs, "应包含仓库根目录 rules/")
+        self.assertNotIn(wrong_rules, dirs, "不得指向错误层级 sea_otter/scanner/rules")
+        self.assertEqual(len(dirs), len(set(dirs)), "规则目录不应重复")
 
     def test_rule_schema_fields(self):
         required_keys = {"id", "name", "category", "vendor", "targets"}
@@ -129,3 +142,78 @@ class TestRuleSchemaV12(unittest.TestCase):
         is_valid, errors = validate_rule_schema_v12(invalid_regex_rule)
         self.assertFalse(is_valid)
         self.assertTrue(any("正则" in err for err in errors))
+
+
+class TestSchemaAdditionalPropertiesAndChannels(unittest.TestCase):
+    """Batch 3: Schema/Validator 对齐 channels 扩展字段与 additionalProperties 校验"""
+
+    def _base_rule(self, **extra):
+        rule = {
+            "id": "aligned-tool",
+            "name": "Aligned Tool",
+            "category": "browser",
+            "channels": {
+                "current_channel": "stable",
+                "stable_data_path": "~/Library/Application Support/Aligned",
+                "related_channels": [
+                    {
+                        "id": "aligned-beta",
+                        "name": "Aligned Beta",
+                        "channel": "beta",
+                        "data_path": "~/Library/Application Support/Aligned Beta",
+                        "cache_path": "~/Library/Caches/Aligned Beta",
+                        "process_name": "Aligned Beta",
+                    }
+                ],
+            },
+            "targets": {"caches": [{"path": "/a", "description": "desc"}]},
+        }
+        rule.update(extra)
+        return rule
+
+    def test_extended_channel_fields_valid(self):
+        is_valid, errors = validate_rule_schema_v12(self._base_rule())
+        self.assertTrue(is_valid, errors)
+
+    def test_unknown_root_field_rejected(self):
+        is_valid, errors = validate_rule_schema_v12(self._base_rule(unexpected_field=1))
+        self.assertFalse(is_valid)
+        self.assertTrue(any("unexpected_field" in e for e in errors))
+
+    def test_unknown_nested_fields_rejected(self):
+        rule = self._base_rule()
+        rule["channels"]["related_channels"][0]["unknown_channel_key"] = "x"
+        rule["protection"] = {"process_names": ["x"], "bogus": True}
+        rule["targets"]["caches"][0]["unknown_target_key"] = True
+        is_valid, errors = validate_rule_schema_v12(rule)
+        self.assertFalse(is_valid)
+        joined = "\n".join(errors)
+        self.assertIn("unknown_channel_key", joined)
+        self.assertIn("bogus", joined)
+        self.assertIn("unknown_target_key", joined)
+
+    def test_channel_extended_field_types(self):
+        rule = self._base_rule()
+        rule["channels"]["stable_data_path"] = 123
+        rule["channels"]["related_channels"][0]["cache_path"] = 456
+        rule["channels"]["related_channels"][0]["process_name"] = ["bad"]
+        is_valid, errors = validate_rule_schema_v12(rule)
+        self.assertFalse(is_valid)
+        joined = "\n".join(errors)
+        self.assertIn("stable_data_path", joined)
+        self.assertIn("cache_path", joined)
+        self.assertIn("process_name", joined)
+
+    def test_schema_files_in_sync_and_include_fields(self):
+        import json
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(repo_root, "schema", "rule.schema.json"), encoding="utf-8") as f:
+            root_schema = json.load(f)
+        with open(os.path.join(repo_root, "sea_otter", "schema", "rule.schema.json"), encoding="utf-8") as f:
+            pkg_schema = json.load(f)
+        self.assertEqual(root_schema, pkg_schema)
+        ch_props = root_schema["properties"]["channels"]["properties"]
+        self.assertIn("stable_data_path", ch_props)
+        rel_props = ch_props["related_channels"]["items"]["properties"]
+        self.assertIn("cache_path", rel_props)
+        self.assertIn("process_name", rel_props)

@@ -39,12 +39,41 @@ VALID_RISK_LEVELS = {
 
 ID_REGEX = re.compile(r"^[a-z0-9-]+$")
 
+# 各层级允许的字段集合（与 schema/rule.schema.json 的 additionalProperties: false 对齐）
+ROOT_ALLOWED_KEYS = {
+    "id", "name", "category", "vendor", "homepage", "protection",
+    "detection", "channels", "targets", "ghost_rules", "safety",
+}
+PROTECTION_ALLOWED_KEYS = {"process_names", "lock_files"}
+DETECTION_ALLOWED_KEYS = {"app_bundle_id", "app_paths", "cli_binaries"}
+CHANNELS_ALLOWED_KEYS = {"current_channel", "stable_data_path", "related_channels"}
+RELATED_CHANNEL_ALLOWED_KEYS = {
+    "id", "name", "channel", "data_path", "cache_path",
+    "process_name", "app_bundle_id", "app_path",
+}
+GHOST_RULES_ALLOWED_KEYS = {"root_patterns"}
+GHOST_PATTERN_ALLOWED_KEYS = {"regex", "description", "risk_level", "target_roots"}
+SAFETY_ALLOWED_KEYS = {"protect_git_repos", "protect_workspaces", "exclude_paths"}
+TARGET_ITEM_ALLOWED_KEYS = {
+    "path", "description", "default_selected", "contains_secrets",
+    "is_model_weight", "model_name", "model_format", "regenerable",
+    "risk_level", "prunable", "sub_targets",
+}
+
+
+def _check_unknown_keys(obj: dict, allowed: set, context: str, errors: List[str]) -> None:
+    """校验对象中不存在 Schema 未声明的额外字段 (additionalProperties: false)"""
+    unknown = sorted(set(obj.keys()) - allowed)
+    if unknown:
+        errors.append(f"{context} 包含未定义的额外字段: {', '.join(unknown)}")
+
 
 def validate_target_item(item: Any, path_context: str = "target") -> List[str]:
     """校验单项目标 (targetItem) 规范"""
     errors = []
     if not isinstance(item, dict):
         return [f"{path_context}: 目标必须是字典对象，收到 {type(item).__name__}"]
+    _check_unknown_keys(item, TARGET_ITEM_ALLOWED_KEYS, path_context, errors)
 
     # 1. 必填字段
     if "path" not in item or not isinstance(item["path"], str) or not item["path"].strip():
@@ -85,9 +114,12 @@ def validate_channels(channels: Any) -> List[str]:
     errors = []
     if not isinstance(channels, dict):
         return [f"channels 必须是字典对象，收到 {type(channels).__name__}"]
+    _check_unknown_keys(channels, CHANNELS_ALLOWED_KEYS, "channels", errors)
 
     if "current_channel" in channels and not isinstance(channels["current_channel"], str):
         errors.append("channels.current_channel 必须是字符串")
+    if "stable_data_path" in channels and not isinstance(channels["stable_data_path"], str):
+        errors.append("channels.stable_data_path 必须是字符串")
 
     if "related_channels" in channels:
         rel_list = channels["related_channels"]
@@ -99,11 +131,12 @@ def validate_channels(channels: Any) -> List[str]:
                 if not isinstance(ch, dict):
                     errors.append(f"{ctx} 必须是字典对象")
                     continue
+                _check_unknown_keys(ch, RELATED_CHANNEL_ALLOWED_KEYS, ctx, errors)
                 if "id" not in ch or not isinstance(ch["id"], str) or not ch["id"].strip():
                     errors.append(f"{ctx} 缺失必要非空字符串 id 字段")
                 if "name" not in ch or not isinstance(ch["name"], str) or not ch["name"].strip():
                     errors.append(f"{ctx} 缺失必要非空字符串 name 字段")
-                for opt_str in ["channel", "data_path", "app_bundle_id", "app_path"]:
+                for opt_str in ["channel", "data_path", "cache_path", "process_name", "app_bundle_id", "app_path"]:
                     if opt_str in ch and not isinstance(ch[opt_str], str):
                         errors.append(f"{ctx}.{opt_str} 必须是字符串")
     return errors
@@ -114,6 +147,7 @@ def validate_ghost_rules(ghost_rules: Any) -> List[str]:
     errors = []
     if not isinstance(ghost_rules, dict):
         return [f"ghost_rules 必须是字典对象，收到 {type(ghost_rules).__name__}"]
+    _check_unknown_keys(ghost_rules, GHOST_RULES_ALLOWED_KEYS, "ghost_rules", errors)
 
     if "root_patterns" in ghost_rules:
         patterns = ghost_rules["root_patterns"]
@@ -125,6 +159,7 @@ def validate_ghost_rules(ghost_rules: Any) -> List[str]:
                 if not isinstance(pat, dict):
                     errors.append(f"{ctx} 必须是字典对象")
                     continue
+                _check_unknown_keys(pat, GHOST_PATTERN_ALLOWED_KEYS, ctx, errors)
                 if "regex" not in pat or not isinstance(pat["regex"], str) or not pat["regex"].strip():
                     errors.append(f"{ctx} 缺失必要非空字符串 regex 字段")
                 else:
@@ -154,6 +189,7 @@ def validate_rule_schema_v12(rule: Any) -> Tuple[bool, List[str]]:
     errors: List[str] = []
     if not isinstance(rule, dict):
         return False, [f"规则根对象必须是字典，收到 {type(rule).__name__}"]
+    _check_unknown_keys(rule, ROOT_ALLOWED_KEYS, "规则", errors)
 
     # 1. 必填核心元数据
     rid = rule.get("id")
@@ -203,6 +239,7 @@ def validate_rule_schema_v12(rule: Any) -> Tuple[bool, List[str]]:
         if not isinstance(prot, dict):
             errors.append("protection 必须是字典对象")
         else:
+            _check_unknown_keys(prot, PROTECTION_ALLOWED_KEYS, "protection", errors)
             for p_list in ["process_names", "lock_files"]:
                 if p_list in prot and not isinstance(prot[p_list], list):
                     errors.append(f"protection.{p_list} 必须是字符串列表")
@@ -213,6 +250,7 @@ def validate_rule_schema_v12(rule: Any) -> Tuple[bool, List[str]]:
         if not isinstance(det, dict):
             errors.append("detection 必须是字典对象")
         else:
+            _check_unknown_keys(det, DETECTION_ALLOWED_KEYS, "detection", errors)
             for d_list in ["app_bundle_id", "app_paths", "cli_binaries"]:
                 if d_list in det and not isinstance(det[d_list], list):
                     errors.append(f"detection.{d_list} 必须是字符串列表")
@@ -223,6 +261,7 @@ def validate_rule_schema_v12(rule: Any) -> Tuple[bool, List[str]]:
         if not isinstance(safe, dict):
             errors.append("safety 必须是字典对象")
         else:
+            _check_unknown_keys(safe, SAFETY_ALLOWED_KEYS, "safety", errors)
             for s_bool in ["protect_git_repos", "protect_workspaces"]:
                 if s_bool in safe and not isinstance(safe[s_bool], bool):
                     errors.append(f"safety.{s_bool} 必须是布尔值")

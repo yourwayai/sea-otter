@@ -9,8 +9,8 @@ from typing import List, Optional, Tuple
 
 from sea_otter.safety import (
     RiskLevel,
+    WORKSPACE_INDICATORS,
     assess_risk_level,
-    contains_workspace_or_repo,
     is_system_redline_path,
     normalize_path,
     validate_target_safety,
@@ -113,6 +113,8 @@ class RootOrphanScanner:
         """
         if not os.path.isdir(dirpath) or os.path.islink(dirpath):
             return False, 0, 0
+        if os.path.basename(os.path.normpath(dirpath)) in WORKSPACE_INDICATORS:
+            return False, 0, 0
 
         total_size = 0
         total_files = 0
@@ -121,12 +123,12 @@ class RootOrphanScanner:
         try:
             while stack:
                 current = stack.pop()
-                has_ws, _ = contains_workspace_or_repo(current)
-                if has_ws:
-                    return False, 0, 0
 
                 with os.scandir(current) as it:
                     for entry in it:
+                        # 单次遍历过程中直接识别工作区标识，避免对每个子目录重复触发 contains_workspace_or_repo
+                        if entry.name in WORKSPACE_INDICATORS:
+                            return False, 0, 0
                         if entry.is_symlink():
                             return False, 0, 0
                         if entry.is_dir(follow_symlinks=False):

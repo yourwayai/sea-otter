@@ -187,3 +187,38 @@ class TestRedlineScoping(unittest.TestCase):
         ]:
             is_redline, _ = is_system_redline_path(p)
             self.assertTrue(is_redline, f"系统红线服务应保持阻断: {p}")
+
+
+class TestAppleContainerRedlineCoverage(unittest.TestCase):
+    """com.apple.* 原生系统容器覆盖：Containers / Group Containers / Preferences / Caches 均应硬阻断"""
+
+    def test_com_apple_containers_are_redline(self):
+        home = os.path.expanduser("~")
+        cases = [
+            os.path.join(home, "Library/Containers/com.apple.mail/Data"),
+            os.path.join(home, "Library/Containers/com.apple.Safari/Data/Library/Cookies"),
+            os.path.join(home, "Library/Group Containers/com.apple.group/Shared"),
+            os.path.join(home, "Library/Group Containers/group.com.apple.notes/NoteStore.sqlite"),
+            os.path.join(home, "Library/Preferences/com.apple.finder.plist"),
+            os.path.join(home, "Library/Caches/com.apple.Safari"),
+            os.path.join(home, "Library/Caches/com.apple.Safari/Cache.db"),
+            os.path.join(home, "Library/Application Support/com.apple.sharedfilelist"),
+        ]
+        for p in cases:
+            is_redline, reason = is_system_redline_path(p)
+            self.assertTrue(is_redline, f"com.apple.* 原生容器路径应命中红线: {p}")
+            is_safe, _ = validate_target_safety(p)
+            self.assertFalse(is_safe, f"com.apple.* 原生容器路径应被阻断: {p}")
+
+    def test_third_party_containers_not_affected(self):
+        home = os.path.expanduser("~")
+        cases = [
+            os.path.join(home, "Library/Caches/com.google.Chrome"),
+            os.path.join(home, "Library/Containers/com.tencent.xinWeChat/Data"),
+            os.path.join(home, "Library/Preferences/com.microsoft.VSCode.plist"),
+            os.path.join(home, "Library/Group Containers/group.com.tencent.wechat/Shared"),
+            os.path.join(home, "Library/Caches/SomeApp/com.apple.fake/nested"),
+        ]
+        for p in cases:
+            is_redline, reason = is_system_redline_path(p)
+            self.assertFalse(is_redline, f"第三方缓存/容器不应被误判为 Apple 红线: {p} ({reason})")

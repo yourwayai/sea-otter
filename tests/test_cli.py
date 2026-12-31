@@ -3,9 +3,11 @@ Sea-Otter 测试: 命令行入口 (sea-otter CLI) 端到端测试
 """
 
 import unittest
+import os
 import sys
 import shutil
 import subprocess
+import tempfile
 import json
 
 # 优先使用已安装的 sea-otter 入口；未安装时回退到 `python -m sea_otter.cli`，避免依赖全局环境
@@ -138,3 +140,74 @@ class TestCLIExecution(unittest.TestCase):
             for t in tool.get("targets", []):
                 self.assertTrue(t.get("contains_secrets"))
                 self.assertIn("secret_findings", t)
+
+    def test_cli_rules_validate_invalid_schema_returns_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            bad_rule = os.path.join(tmp_dir, "bad-rule.yaml")
+            with open(bad_rule, "w", encoding="utf-8") as f:
+                f.write(
+                    "id: Invalid_ID_Uppercase\n"
+                    "name: Broken Rule\n"
+                    "category: not-a-category\n"
+                    "targets:\n"
+                    "  caches:\n"
+                    "    - path: /tmp/x\n"
+                    "      description: demo\n"
+                )
+            env = dict(os.environ, SEA_OTTER_RULES_DIR=tmp_dir)
+            proc = subprocess.run([*CLI_CMD, "rules", "validate"], capture_output=True, text=True, env=env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("校验失败", proc.stdout)
+
+    def test_cli_rules_validate_malformed_yaml_returns_nonzero(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            bad_rule = os.path.join(tmp_dir, "malformed.yaml")
+            with open(bad_rule, "w", encoding="utf-8") as f:
+                f.write("id: [unclosed\n  targets: :::\n")
+            env = dict(os.environ, SEA_OTTER_RULES_DIR=tmp_dir)
+            proc = subprocess.run([*CLI_CMD, "rules", "validate"], capture_output=True, text=True, env=env)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("解析失败", proc.stdout)
+
+    def test_cli_rollback_missing_session_returns_nonzero(self):
+        proc = subprocess.run(
+            [*CLI_CMD, "rollback", "no-such-session-xyz", "--json"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(proc.returncode, 0)
+        data = json.loads(proc.stdout)
+        self.assertFalse(data.get("success"))
+
+    def test_cli_scan_json_stdout_not_polluted_by_broken_rule(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            bad_rule = os.path.join(tmp_dir, "malformed.yaml")
+            with open(bad_rule, "w", encoding="utf-8") as f:
+                f.write("id: [unclosed\n  targets: :::\n")
+            env = dict(os.environ, SEA_OTTER_RULES_DIR=tmp_dir)
+            proc = subprocess.run(
+                [*CLI_CMD, "scan", "zed", "--json"],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0)
+            data = json.loads(proc.stdout)
+            self.assertIsInstance(data, list)
+            self.assertIn("读取规则文件", proc.stderr)
+
+    def test_cli_version_uses_package_version(self):
+        from sea_otter import __version__
+        proc = subprocess.run([*CLI_CMD, "--version"], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 0)
+        self.assertIn(f"Sea-Otter v{__version__}", proc.stdout)
+
+    def test_cli_mutually_exclusive_mode_flags(self):
+        for sub in ("scan", "clean"):
+            proc = subprocess.run(
+                [*CLI_CMD, sub, "--models", "--slim"],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(proc.returncode, 0, f"{sub} 同时传 --models 与 --slim 应报互斥错误")
+            self.assertIn("not allowed with argument", proc.stderr)

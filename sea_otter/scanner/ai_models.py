@@ -69,6 +69,10 @@ class AIModelScanner:
         lower_name = basename.lower()
         _, ext = os.path.splitext(lower_name)
 
+        # 0. 明确非模型扩展名快速跳过，避免对大量源码/配置文件做 open() 嗅探
+        if ext in cls.NON_MODEL_EXTENSIONS:
+            return False, None
+
         # 1. 明确扩展名命中
         if ext in [".gguf", ".safetensors", ".onnx", ".tflite", ".mlmodel"]:
             return True, cls.KNOWN_MODEL_EXTENSIONS[ext]
@@ -78,17 +82,17 @@ class AIModelScanner:
 
         if ext == ".pth":
             # 排除 Python site-packages 中的 .pth 路径配置文件 (通常极小且为纯文本)
-            try:
-                if size_hint is not None or os.path.isfile(filepath):
-                    with open(filepath, "rb") as f:
-                        magic = f.read(4)
-                        # PyTorch .pth 通常是 zip (b"PK\x03\x04") 或 pickle (b"\x80")
-                        if magic.startswith(b"PK") or magic.startswith(b"\x80"):
-                            return True, cls.KNOWN_MODEL_EXTENSIONS[ext]
-                        return False, None
-            except Exception:
+            if size_hint is None and not os.path.isfile(filepath):
                 return False, None
-            return True, cls.KNOWN_MODEL_EXTENSIONS[ext]
+            try:
+                with open(filepath, "rb") as f:
+                    magic = f.read(4)
+                # PyTorch .pth 通常是 zip (b"PK\x03\x04") 或 pickle (b"\x80")
+                if magic.startswith(b"PK") or magic.startswith(b"\x80"):
+                    return True, cls.KNOWN_MODEL_EXTENSIONS[ext]
+            except OSError:
+                pass
+            return False, None
 
         # 2. .bin 权重文件识别
         if lower_name in cls.KNOWN_MODEL_FILENAMES or lower_name.startswith("pytorch_model"):

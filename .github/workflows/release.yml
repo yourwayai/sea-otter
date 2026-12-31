@@ -12,7 +12,8 @@ permissions:
 jobs:
   build-dist:
     name: Build & Verify Python Distribution
-    runs-on: macos-latest
+    # 与 ci.yml 对齐固定 Intel 标签，避免 macos-latest 指向 arm64 且容量紧张导致排队失败
+    runs-on: macos-15-intel
 
     steps:
       - name: Checkout repository

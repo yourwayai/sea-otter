@@ -76,6 +76,53 @@ class TestCleanCandidateSelection(unittest.TestCase):
         self.assertFalse(is_slim_target(_target(category="caches", contains_secrets=True)))
         self.assertFalse(is_slim_target(_target(category="data_and_history", resolved_path="/tmp/store.sqlite", prunable=True)))
 
+    def test_slim_target_path_segment_precision(self):
+        # "Profiles"/"dotfiles" 不得因包含 "files" 子串而误判为会话大附件
+        self.assertFalse(is_slim_target(_target(
+            category="data_and_history",
+            resolved_path="/tmp/SomeApp/Profiles/user_data",
+            prunable=False,
+        )))
+        self.assertFalse(is_slim_target(_target(
+            category="data_and_history",
+            resolved_path="/tmp/SomeApp/dotfiles/my_app",
+            prunable=False,
+        )))
+        # 真实 Files / KnowledgeBase / IndexedDB / Toolchain 路径段仍命中
+        self.assertTrue(is_slim_target(_target(
+            category="data_and_history",
+            resolved_path="/tmp/SomeApp/Data/Files/session.bin",
+            prunable=False,
+        )))
+        self.assertTrue(is_slim_target(_target(
+            category="data_and_history",
+            resolved_path="/tmp/SomeApp/Data/KnowledgeBase/doc.md",
+            prunable=False,
+        )))
+        self.assertTrue(is_slim_target(_target(
+            category="data_and_history",
+            resolved_path="/tmp/SomeApp/IndexedDB/leveldb",
+            prunable=False,
+        )))
+        self.assertTrue(is_slim_target(_target(
+            category="data_and_history",
+            resolved_path="/tmp/SomeApp/Toolchain/bin",
+            prunable=False,
+        )))
+
+    def test_prunable_badge_path_segment_precision(self):
+        from sea_otter.ui import get_prunable_badge
+        badge_ok = get_prunable_badge(True, "/tmp/SomeApp/Data/Files/a.bin", "会话附件")
+        self.assertIn("会话大附件", badge_ok)
+        badge_profiles = get_prunable_badge(True, "/tmp/SomeApp/Profiles/user_data", "普通数据")
+        self.assertNotIn("会话大附件", badge_profiles)
+        badge_dotfiles = get_prunable_badge(True, "/tmp/SomeApp/dotfiles/my_app", "普通数据")
+        self.assertNotIn("会话大附件", badge_dotfiles)
+        badge_toolchain = get_prunable_badge(True, "/tmp/SomeApp/Toolchain/bin", "运行时")
+        self.assertIn("运行时组件", badge_toolchain)
+        badge_dot_toolchain = get_prunable_badge(True, "/tmp/SomeApp/mytoolchainx/bin", "运行时")
+        self.assertNotIn("运行时组件", badge_dot_toolchain)
+
     def test_filters_unsafe_l3_and_secrets(self):
         safe = _target()
         l4 = _target(risk_level="L4_DANGER", is_safe=False)
@@ -123,3 +170,13 @@ class TestCleanCandidateSelection(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_overlapping_parent_child_candidates_dedup(self):
+        parent = _target(category="caches", resolved_path="/tmp/App/Data")
+        child = _target(category="caches", resolved_path="/tmp/App/Data/Files/a.bin")
+        sibling = _target(category="caches", resolved_path="/tmp/App/DataBackup")
+        report = _report([parent, child, sibling])
+        sel = select_clean_candidates([report], mode="default")
+        paths = [c.resolved_path for c in sel.candidates]
+        self.assertEqual(paths, ["/tmp/App/Data", "/tmp/App/DataBackup"])
+        self.assertEqual(sum(c.size_bytes for c in sel.candidates), 200)
