@@ -138,6 +138,15 @@ LIBRARY_REDLINE_CONTAINERS = {
     "WebKit",
 }
 
+# Library 下可能存放 com.apple.* 原生系统配置/容器/缓存的宿主目录
+APPLE_NATIVE_CONTAINER_DIRS = {
+    "Application Support",
+    "Containers",
+    "Group Containers",
+    "Preferences",
+    "Caches",
+}
+
 def is_system_redline_path(path: str) -> Tuple[bool, str]:
     """
     检查路径是否命中了 macOS 系统红线服务或核心系统组件 (L4 硬编码保护)
@@ -160,7 +169,20 @@ def is_system_redline_path(path: str) -> Tuple[bool, str]:
             if service in SYSTEM_REDLINE_BASENAMES:
                 return True, f"命中绝对系统红线子路径: {service}"
 
-    # 2. 拦截 com.apple 原生系统级配置
+    # 2. 拦截 Library 关键容器下的 com.apple.* 原生系统级配置/容器/缓存
+    for idx, part in enumerate(parts):
+        if part != "Library" or idx + 2 >= len(parts):
+            continue
+        container = parts[idx + 1]
+        if container not in APPLE_NATIVE_CONTAINER_DIRS:
+            continue
+        child = parts[idx + 2]
+        if child.startswith("com.apple."):
+            return True, f"命中 Apple 系统原生服务配置: {child}"
+        if container == "Group Containers" and child.startswith("group.com.apple."):
+            return True, f"命中 Apple 系统原生服务配置: {child}"
+
+    # 3. 兜底拦截任意层级 com.apple.* 位于 Application Support 内
     if base.startswith("com.apple.") and "Application Support" in parts:
         return True, f"命中 Apple 系统原生服务配置: {base}"
 
