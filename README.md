@@ -49,7 +49,7 @@
 - 🔗 **三级反向映射孤儿探测 (`AssociationEngine`, `--associations`)**：通过 `Info.plist` / `CFBundleIdentifier` 反查、高频脱节特征字典（如 `Code` → VS Code、`com.openai.chat` → ChatGPT）及 **180 天**无进程访问启发式推导，精准捕获已卸载历史应用残留。
 - 🔑 **敏感凭据深度隐私审计 (`SecretLeakAuditor`, `--secrets`)**：深度扫描 JSON / YAML / `.env` / PEM 私钥与只读 SQLite 中的明文 `access_token`、`api_key`、`secret`、`private_key`（绝不回显明文值），终端展示高危隐私告警并在清理前提示备份或安全抹除。
 - 🤖 **原生 Agentic MCP Server (`sea-otter-mcp`)**：不依赖任何第三方 MCP SDK，仅用标准库实现 JSON-RPC 2.0 over stdio，向 Antigravity、Claude Code、Cursor 等 Agent 暴露 `sea_otter_scan`、`sea_otter_clean`（强制 dry-run 预览与二次确认）与 `sea_otter_rollback` 工具。
-- ⏪ **原子隔离区与一键无损回滚 (`sea-otter rollback`)**：清理时自动在 `~/.Trash/AppSupport_Cleanup_<timestamp>/` 建立隔离目录并生成标准 `manifest.json`（v1.2.0），支持重名消歧、冲突保护与按会话一键无损恢复。
+- ⏪ **原子隔离区与一键无损回滚 (`sea-otter rollback`)**：清理时自动在 `~/.Trash/AppSupport_Cleanup_<timestamp>/` 建立隔离目录并生成标准 `manifest.json`（v1.3.0，写前日志：清单先于任何移动落盘，清理中途被打断也可回滚），支持重名消歧、冲突保护与按会话一键无损恢复。
 
 ---
 
@@ -67,13 +67,16 @@
 ### 四大绝对安全铁律
 
 1. **系统红线库 (System Redline Vault) 强阻断**：
-   - 对 `com.apple.TCC`、`AddressBook`、`CallHistoryDB`、`CloudDocs`、`Keychain`、`com.apple.sharedfilelist`、`Safari`、`Mail`、`Photos` 等系统关键库，以及 macOS 原生系统目录设立绝对硬白名单，禁止任何触碰。
+   - 对 `com.apple.TCC`、`AddressBook`、`CallHistoryDB`、`CloudDocs`、`Keychains`（`~/Library/Keychains/login.keychain-db`）、`Mobile Documents`（iCloud 云盘数据）、`Messages`、`Calendars`、`Accounts`、`com.apple.sharedfilelist`、`Safari`、`Mail`、`Photos` 等系统关键库，以及 macOS 原生系统目录设立绝对硬白名单，禁止任何触碰。
+   - `~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.kube`、`~/.netrc`、`~/.config/sea-otter` 等开发者凭据资产同样硬阻断，与“软件是否已卸载”无关；指向这些位置的规则会被 `rules validate` 直接拒绝，且在加载时不会被执行。
 2. **多维存活状态交叉验证 (Process & Lock Guard)**：
    - 判定软件是否在用绝不仅看 `/Applications/*.app`，而是交叉比对系统进程表（`pgrep`）、常驻守护进程与单例文件锁（`SingletonLock`）。活跃工具自动上锁标记为 **`🔵 正在运行 (保护锁定)`**。
+   - **近期写入守卫 (Recent-Write Guard)**：软件未在已知安装位置被探测到，但其目录近 7 天内仍有文件写入（版本管理器安装、内嵌于其它 App、应用改名等探测盲区），一律按 **L3 疑似在用** 处理，绝不判为“明确已卸载”或默认勾选。
 3. **代码仓库与工程资产“强制免疫”**：
    - 任何待清理路径自动探测 `.git`、`.svn`、`.hg`、`.obsidian` 标识及规则中的 `exclude_paths`（含通配符内部文件校验）。只要检测到工程资产，**强制阻断清理**。
 4. **原子隔离归档与敏感凭据审计**：
    - 清理默认归档至 `~/.Trash/AppSupport_Cleanup_<timestamp>/` 并附带 `manifest.json`，随时执行 `sea-otter rollback` 无损还原；明文 OAuth Token 和私钥自动打上 🔑 告警标并默认跳过。
+   - 清单采用写前日志：Ctrl-C、崩溃或断电中断后，已归档的条目仍能在 `rollback --list` 中看到并一键恢复；旧版本遗留的无清单中断会话也会被列出，提示人工核对。
 
 ---
 
@@ -139,8 +142,9 @@ sea-otter/
 │   ├── mcp_server.py            # 原生 Agentic MCP Server (JSON-RPC 2.0 over stdio)
 │   ├── ui.py                    # 终端视觉与多维状态/风险/模型/幽灵/通道徽标
 │   └── cli.py                   # 命令行交互与子命令调度
-├── tests/                       # 按模块拆分的单元测试套件 (80 项)
-│   ├── test_suite.py            # 统一聚合入口 (python3 tests/test_suite.py)
+├── tests/                       # 按模块拆分的单元测试套件 (159 项；CLI 用例运行于一次性 HOME 沙箱)
+│   ├── fixtures.py              # 沙箱 HOME 夹具 (不依赖、也不触碰运行机器的真实数据)
+│   ├── test_suite.py            # 统一聚合入口 (python3 tests/test_suite.py，无需先安装包)
 │   ├── test_rules_and_schema.py # 规则库与 Rule Schema v1.2 校验
 │   ├── test_safety.py           # 安全防线、红线库与工作区免疫
 │   ├── test_service.py          # 编排服务层 (模式解析与候选筛选)
@@ -274,6 +278,8 @@ sea-otter clean --include-secrets --dry-run
 # 免交互确认直接归档至原子隔离区
 sea-otter clean cursor -y
 ```
+
+> **退出码**：`0` 全部成功；`1` 有条目未能归档，或非交互环境 (stdin 关闭) 下未获得确认；`2` 工具 ID 无法识别（拼错，或对应规则未通过校验被拒绝加载）；`130` 被 Ctrl-C 中断。`clean` 被中断时已归档的条目仍保存在隔离会话中，按提示执行 `sea-otter rollback <session_id>` 即可全部恢复。`rollback` 的真实恢复（尤其 `--force` 覆盖）同样需要确认：交互模式下询问 `y/N`，`--json` 模式下必须显式传 `-y`。
 
 ### 3. 原子隔离区查看与无损回滚 (`rollback`)
 ```bash

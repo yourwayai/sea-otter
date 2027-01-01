@@ -12,8 +12,12 @@ import sys
 import unittest
 
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
-if TESTS_DIR not in sys.path:
-    sys.path.insert(0, TESTS_DIR)
+PROJECT_ROOT = os.path.dirname(TESTS_DIR)
+# 同时把 tests/ (便于 import fixtures) 与项目根目录 (便于 import sea_otter) 加入模块搜索路径，
+# 这样 `python3 tests/test_suite.py` 无需先 pip install -e . 也能直接运行
+for p in (TESTS_DIR, PROJECT_ROOT):
+    if p not in sys.path:
+        sys.path.insert(0, p)
 
 TEST_MODULES = (
     "test_rules_and_schema",

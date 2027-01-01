@@ -87,22 +87,37 @@ def sanitize_bundle_id_for_spotlight(bundle_id: str) -> Optional[str]:
     return bundle_id.replace("\\", "\\\\").replace("'", "\\'")
 
 
-def _scandir_subtree_size_and_count(
+PathStats = Tuple[int, int, float]  # (size_bytes, file_count, newest_content_mtime)
+
+# Finder 元数据，不代表目标内容被写入，不计入“最新写入时间”
+_RECENCY_IGNORED_NAMES = {".DS_Store"}
+
+
+def _newer(current: float, st: os.stat_result, name: str = "") -> float:
+    """用 stat 结果更新最新内容写入时间 (忽略 .DS_Store)"""
+    if name in _RECENCY_IGNORED_NAMES:
+        return current
+    return max(current, st.st_mtime)
+
+
+def _scandir_subtree_stats(
     root_dir: str,
-    skip_dirs: Optional[Dict[str, Tuple[int, int]]] = None,
-) -> Tuple[int, int]:
-    """单线程 os.scandir 迭代统计子树体积与文件数（支持跳过已统计的子目录）"""
+    skip_dirs: Optional[Dict[str, PathStats]] = None,
+) -> PathStats:
+    """单线程 os.scandir 迭代统计子树体积、文件数与最新写入时间（支持跳过已统计的子目录）"""
     if skip_dirs and root_dir in skip_dirs:
         return skip_dirs[root_dir]
     total_size = 0
     file_count = 0
+    newest_mtime = 0.0
     stack = [root_dir]
     while stack:
         current = stack.pop()
         if skip_dirs and current in skip_dirs:
-            sz, cnt = skip_dirs[current]
+            sz, cnt, mt = skip_dirs[current]
             total_size += sz
             file_count += cnt
+            newest_mtime = max(newest_mtime, mt)
             continue
         try:
             with os.scandir(current) as it:
@@ -110,40 +125,49 @@ def _scandir_subtree_size_and_count(
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             if skip_dirs and entry.path in skip_dirs:
-                                sz, cnt = skip_dirs[entry.path]
+                                sz, cnt, mt = skip_dirs[entry.path]
                                 total_size += sz
                                 file_count += cnt
+                                newest_mtime = max(newest_mtime, mt)
                             else:
                                 stack.append(entry.path)
                         else:
-                            total_size += entry.stat(follow_symlinks=False).st_size
+                            st = entry.stat(follow_symlinks=False)
+                            total_size += st.st_size
                             file_count += 1
+                            newest_mtime = _newer(newest_mtime, st, entry.name)
                     except OSError:
                         pass
         except OSError:
             pass
-    return total_size, file_count
+    return total_size, file_count, newest_mtime
 
 
-def compute_path_size_and_count(
+def compute_path_stats(
     path: str,
     parallel: bool = True,
-    known_subdir_stats: Optional[Dict[str, Tuple[int, int]]] = None,
-) -> Tuple[int, int]:
-    """基于工作窃取并发 os.scandir 的高速路径体积与文件数统计（符号链接仅计自身）"""
+    known_subdir_stats: Optional[Dict[str, PathStats]] = None,
+) -> PathStats:
+    """
+    基于 os.scandir 与工作窃取并发模型的高速路径统计，返回 (体积, 文件数, 最新内容写入时间)。
+    符号链接仅计自身；.DS_Store 不计入最新写入时间。最新写入时间供安全层的近期写入守卫使用，
+    与容量统计共用同一次遍历，不产生额外 I/O。
+    """
     if not os.path.lexists(path):
-        return 0, 0
+        return 0, 0, 0.0
     if known_subdir_stats and path in known_subdir_stats:
         return known_subdir_stats[path]
     if os.path.islink(path) or os.path.isfile(path):
         try:
-            return os.lstat(path).st_size, 1
+            st = os.lstat(path)
+            return st.st_size, 1, _newer(0.0, st, os.path.basename(path))
         except OSError:
-            return 0, 1
+            return 0, 1, 0.0
 
     # 展开根节点，若子目录较少或关闭并发则直接走单线程快速路径
     root_size = 0
     root_count = 0
+    newest_mtime = 0.0
     initial_dirs: List[str] = []
     try:
         with os.scandir(path) as it:
@@ -151,52 +175,58 @@ def compute_path_size_and_count(
                 try:
                     if entry.is_dir(follow_symlinks=False):
                         if known_subdir_stats and entry.path in known_subdir_stats:
-                            sz, cnt = known_subdir_stats[entry.path]
+                            sz, cnt, mt = known_subdir_stats[entry.path]
                             root_size += sz
                             root_count += cnt
+                            newest_mtime = max(newest_mtime, mt)
                         else:
                             initial_dirs.append(entry.path)
                     else:
-                        root_size += entry.stat(follow_symlinks=False).st_size
+                        st = entry.stat(follow_symlinks=False)
+                        root_size += st.st_size
                         root_count += 1
+                        newest_mtime = _newer(newest_mtime, st, entry.name)
                 except OSError:
                     pass
     except OSError:
-        return 0, 0
+        return 0, 0, 0.0
 
     if not initial_dirs:
-        return root_size, root_count
+        return root_size, root_count, newest_mtime
 
     if not parallel:
         for sd in initial_dirs:
-            sz, cnt = _scandir_subtree_size_and_count(sd, known_subdir_stats)
+            sz, cnt, mt = _scandir_subtree_stats(sd, known_subdir_stats)
             root_size += sz
             root_count += cnt
-        return root_size, root_count
+            newest_mtime = max(newest_mtime, mt)
+        return root_size, root_count, newest_mtime
 
     queue: deque = deque(initial_dirs)
     pending = len(initial_dirs)
     cond = threading.Condition()
     workers = min(8, max(4, (os.cpu_count() or 4)))
 
-    def _worker() -> Tuple[int, int]:
+    def _worker() -> PathStats:
         nonlocal pending
         local_size = 0
         local_count = 0
+        local_newest = 0.0
         while True:
             with cond:
                 while not queue and pending > 0:
                     cond.wait()
                 if not queue and pending == 0:
-                    return local_size, local_count
+                    return local_size, local_count, local_newest
                 current = queue.popleft()
 
             # 沿首个子目录深度推进，同时将兄弟分支共享给空闲线程窃取
             while current is not None:
                 if known_subdir_stats and current in known_subdir_stats:
-                    sz, cnt = known_subdir_stats[current]
+                    sz, cnt, mt = known_subdir_stats[current]
                     local_size += sz
                     local_count += cnt
+                    local_newest = max(local_newest, mt)
                     current = None
                     continue
 
@@ -207,14 +237,17 @@ def compute_path_size_and_count(
                             try:
                                 if entry.is_dir(follow_symlinks=False):
                                     if known_subdir_stats and entry.path in known_subdir_stats:
-                                        sz, cnt = known_subdir_stats[entry.path]
+                                        sz, cnt, mt = known_subdir_stats[entry.path]
                                         local_size += sz
                                         local_count += cnt
+                                        local_newest = max(local_newest, mt)
                                     else:
                                         subdirs.append(entry.path)
                                 else:
-                                    local_size += entry.stat(follow_symlinks=False).st_size
+                                    st = entry.stat(follow_symlinks=False)
+                                    local_size += st.st_size
                                     local_count += 1
+                                    local_newest = _newer(local_newest, st, entry.name)
                             except OSError:
                                 pass
                 except OSError:
@@ -237,11 +270,23 @@ def compute_path_size_and_count(
 
     total_size = root_size
     file_count = root_count
+    newest = newest_mtime
     with ThreadPoolExecutor(max_workers=workers) as executor:
         futures = [executor.submit(_worker) for _ in range(workers)]
         for fut in futures:
-            sz, cnt = fut.result()
+            sz, cnt, mt = fut.result()
             total_size += sz
             file_count += cnt
+            newest = max(newest, mt)
 
-    return total_size, file_count
+    return total_size, file_count, newest
+
+
+def compute_path_size_and_count(
+    path: str,
+    parallel: bool = True,
+    known_subdir_stats: Optional[Dict[str, PathStats]] = None,
+) -> Tuple[int, int]:
+    """基于工作窃取并发 os.scandir 的高速路径体积与文件数统计（符号链接仅计自身）"""
+    size, count, _ = compute_path_stats(path, parallel=parallel, known_subdir_stats=known_subdir_stats)
+    return size, count

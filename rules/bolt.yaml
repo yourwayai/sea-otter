@@ -8,6 +8,11 @@ detection:
     - ~/.local/bin/bolt
     - /usr/local/bin/bolt
 
+# 运行中的进程一律锁定为 L4：没有 protection 块的规则在应用运行时也不会被保护
+protection:
+  process_names:
+    - "bolt"
+
 targets:
   credentials:
     - path: ~/.bolt/config.json

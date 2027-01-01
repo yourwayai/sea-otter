@@ -10,14 +10,24 @@ import shutil
 import subprocess
 from datetime import datetime
 from dataclasses import dataclass, field
-from typing import List, Tuple, Optional, Dict, Any
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from sea_otter.scanner import TargetMatch
 from sea_otter.safety import validate_target_safety, normalize_path, RiskLevel
 
-MANIFEST_VERSION = "1.2.0"
+# 1.3.0: 清单改为写前日志 (任何移动之前先落盘)，条目新增 state 字段
+MANIFEST_VERSION = "1.3.0"
 DEFAULT_QUARANTINE_BASE = "~/.Trash"
 QUARANTINE_DIR_PREFIX = "AppSupport_Cleanup_"
+MANIFEST_FILENAME = "manifest.json"
+
+# 条目状态机: planned (已写入清单, 尚未移动) -> moving -> moved
+# not_moved: 移动失败且原路径完好; interrupted: 移动过程中被打断, 需人工核对
+ITEM_STATE_PLANNED = "planned"
+ITEM_STATE_MOVING = "moving"
+ITEM_STATE_MOVED = "moved"
+ITEM_STATE_NOT_MOVED = "not_moved"
+ITEM_STATE_INTERRUPTED = "interrupted"
 
 
 @dataclass
@@ -79,33 +89,47 @@ class QuarantineManager:
         """
         生成不冲突的时间戳隔离区路径:
         返回 (session_id, session_dir, created_at_iso)
+        目录以 makedirs(exist_ok=False) 原子占位，同一秒内并发的两个清理会话不会共用目录、互相覆盖清单。
         """
         dt = now or datetime.now().astimezone()
         ts = dt.strftime("%Y%m%d_%H%M%S")
-        session_id = f"cleanup_{ts}"
-        session_dir = os.path.join(self.base_dir, f"{QUARANTINE_DIR_PREFIX}{ts}")
 
         suffix = 1
-        while os.path.exists(session_dir):
-            suffix += 1
-            session_id = f"cleanup_{ts}_{suffix}"
-            session_dir = os.path.join(self.base_dir, f"{QUARANTINE_DIR_PREFIX}{ts}_{suffix}")
-
-        os.makedirs(session_dir, exist_ok=True)
+        while True:
+            dir_name = f"{QUARANTINE_DIR_PREFIX}{ts}" if suffix == 1 else f"{QUARANTINE_DIR_PREFIX}{ts}_{suffix}"
+            session_dir = os.path.join(self.base_dir, dir_name)
+            try:
+                os.makedirs(session_dir, exist_ok=False)
+                break
+            except FileExistsError:
+                suffix += 1
+        session_id = f"cleanup_{ts}" if suffix == 1 else f"cleanup_{ts}_{suffix}"
         return session_id, session_dir, dt.isoformat(timespec="seconds")
 
     @staticmethod
     def write_manifest(session_dir: str, manifest: Dict[str, Any]) -> str:
         """原子写入 manifest.json"""
-        manifest_path = os.path.join(session_dir, "manifest.json")
+        manifest_path = os.path.join(session_dir, MANIFEST_FILENAME)
         tmp_path = os.path.join(session_dir, ".manifest.json.tmp")
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(manifest, f, indent=2, ensure_ascii=False)
         os.replace(tmp_path, manifest_path)
         return manifest_path
 
+    @staticmethod
+    def _list_quarantined_entries(session_dir: str) -> List[str]:
+        """列出隔离会话目录中的归档条目 (不含清单及其临时文件)"""
+        try:
+            with os.scandir(session_dir) as it:
+                return sorted(
+                    entry.name for entry in it
+                    if entry.name != MANIFEST_FILENAME and not entry.name.startswith(".manifest.json")
+                )
+        except OSError:
+            return []
+
     def list_sessions(self) -> List[Dict[str, Any]]:
-        """列出隔离区根目录中所有合法的隔离会话 (按时间倒序)"""
+        """列出隔离区根目录中所有隔离会话 (按时间倒序)，包括缺少清单的被中断会话"""
         if not os.path.isdir(self.base_dir):
             return []
 
@@ -117,18 +141,50 @@ class QuarantineManager:
                         continue
                     if not entry.name.startswith(QUARANTINE_DIR_PREFIX):
                         continue
-                    manifest_path = os.path.join(entry.path, "manifest.json")
+                    session_id = f"cleanup_{entry.name[len(QUARANTINE_DIR_PREFIX):]}"
+                    manifest_path = os.path.join(entry.path, MANIFEST_FILENAME)
                     if not os.path.isfile(manifest_path):
+                        # 没有清单却留着归档文件的目录，来自被中断的清理 (旧版本在全部移动完成后才写清单)。
+                        # 原始路径已不可知，无法自动回滚，但必须让用户看见，而不是被 rollback 静默忽略。
+                        leftover = self._list_quarantined_entries(entry.path)
+                        if not leftover:
+                            continue
+                        try:
+                            created = datetime.fromtimestamp(entry.stat(follow_symlinks=False).st_mtime).astimezone()
+                            created_at = created.isoformat(timespec="seconds")
+                        except (OSError, OverflowError, ValueError):
+                            created_at = ""
+                        sessions.append({
+                            "version": MANIFEST_VERSION,
+                            "session_id": session_id,
+                            "created_at": created_at,
+                            "quarantine_dir": entry.path,
+                            "manifest_path": manifest_path,
+                            "total_reclaimed_bytes": 0,
+                            "status": "interrupted",
+                            "missing_manifest": True,
+                            "items": [
+                                {
+                                    "name": name,
+                                    "original_path": "",
+                                    "target_relative_path": name,
+                                    "size_bytes": 0,
+                                    "rolled_back": False,
+                                    "state": "unknown",
+                                }
+                                for name in leftover
+                            ],
+                        })
                         continue
                     try:
                         with open(manifest_path, "r", encoding="utf-8") as f:
                             data = json.load(f)
                         if isinstance(data, dict) and "items" in data:
-                            data.setdefault("session_id", f"cleanup_{entry.name[len(QUARANTINE_DIR_PREFIX):]}")
+                            data.setdefault("session_id", session_id)
                             data["quarantine_dir"] = entry.path
                             data["manifest_path"] = manifest_path
                             sessions.append(data)
-                    except (OSError, json.JSONDecodeError):
+                    except (OSError, json.JSONDecodeError, TypeError, ValueError):
                         continue
         except OSError:
             return []
@@ -203,15 +259,39 @@ class QuarantineManager:
                 ))
                 continue
 
+            # 缺少原始路径的条目 (被中断、没有清单的旧会话) 无法自动回滚，必须作为失败明确报出
             if not orig_path or not rel_path:
+                interrupted_hint = " (被中断的会话缺少清单，无法自动回滚)" if session.get("missing_manifest") else ""
                 results.append(RollbackItemResult(
                     name=name,
                     original_path=orig_path,
-                    quarantine_path="",
+                    quarantine_path=os.path.join(session_dir, rel_path) if rel_path else "",
                     size_bytes=size_bytes,
                     success=False,
                     skipped=False,
-                    message="manifest 清单项缺失路径元数据",
+                    message=f"manifest 清单项缺失原始路径元数据{interrupted_hint}，请从隔离目录手动移回",
+                ))
+                continue
+
+            # 旧版 (1.2.0) 清单只在全部移动完成后才写入，条目没有 state 字段，一律视为已移动
+            state = item.get("state", ITEM_STATE_MOVED)
+            if state != ITEM_STATE_MOVED:
+                src_probe = os.path.join(session_dir, rel_path)
+                if state in (ITEM_STATE_PLANNED, ITEM_STATE_NOT_MOVED) and os.path.lexists(orig_path):
+                    message = "该项未被移动 (清理被安全防线跳过或移动失败)，原路径文件仍在，无需恢复"
+                else:
+                    message = (
+                        f"该项移动状态为 {state} (清理中断)，请人工核对原路径与隔离目录: "
+                        f"{src_probe or session_dir}"
+                    )
+                results.append(RollbackItemResult(
+                    name=name,
+                    original_path=orig_path,
+                    quarantine_path=src_probe,
+                    size_bytes=size_bytes,
+                    success=True,
+                    skipped=True,
+                    message=message,
                 ))
                 continue
 
@@ -401,12 +481,18 @@ class SafeCleaner:
             return False, f"执行移入废纸篓异常: {e}"
 
     @staticmethod
-    def _allocate_relative_target(session_dir: str, original_path: str) -> str:
-        """为隔离目标分配不冲突的相对名称（保留原文件名/目录名，重名时追加序号）"""
+    def _allocate_relative_target(
+        session_dir: str,
+        original_path: str,
+        reserved: Optional[Set[str]] = None,
+    ) -> str:
+        """为隔离目标分配不冲突的相对名称（保留原文件名/目录名，重名时追加序号）。
+        reserved 为同一会话中已分配但尚未落盘的名称，避免同名的多个目标拿到相同的相对路径。"""
         base_name = os.path.basename(original_path) or "item"
+        taken = reserved if reserved is not None else set()
         candidate = base_name
         counter = 2
-        while os.path.lexists(os.path.join(session_dir, candidate)) or candidate == "manifest.json":
+        while candidate in taken or candidate == MANIFEST_FILENAME or os.path.lexists(os.path.join(session_dir, candidate)):
             candidate = f"{base_name}__{counter}"
             counter += 1
         return candidate
@@ -471,16 +557,112 @@ class SafeCleaner:
     def _move_into_quarantine(
         self,
         target: TargetMatch,
-        session_dir: str,
+        dest_path: str,
         session_id: str,
-    ) -> Tuple[bool, str, Optional[str], Optional[Dict[str, Any]]]:
-        """将单个目标移入时间戳隔离区并构造 manifest 条目"""
+    ) -> Tuple[bool, str]:
+        """把单个目标移入时间戳隔离区；失败时清理可能残留的半成品并保持原路径完好"""
         path = target.resolved_path
-        rel_target = self._allocate_relative_target(session_dir, path)
-        dest_path = os.path.join(session_dir, rel_target)
+        rel_target = os.path.basename(dest_path)
         try:
             shutil.move(path, dest_path)
-            item_entry = {
+            return True, f"已原子归档至隔离区 ({session_id}/{rel_target})"
+        except Exception as e:
+            # 跨文件系统时 shutil.move 退化为 copy + delete，中途失败会在隔离区留下半成品
+            if os.path.lexists(path) and os.path.lexists(dest_path):
+                if os.path.isdir(dest_path) and not os.path.islink(dest_path):
+                    shutil.rmtree(dest_path, ignore_errors=True)
+                else:
+                    try:
+                        os.unlink(dest_path)
+                    except OSError:
+                        pass
+            return False, f"移入隔离区失败: {e}"
+
+    def clean_target(self, target: TargetMatch, dry_run: bool = False, force_secret: bool = False) -> CleanActionResult:
+        """执行单个目标的清理（默认创建单目标原子隔离会话并写入 manifest.json）"""
+        results = self.clean_targets([target], dry_run=dry_run, force_secret=force_secret)
+        return results[0]
+
+    def _remember_session(self, session_id: str, session_dir: str) -> None:
+        self.last_session_id = session_id
+        self.last_quarantine_dir = session_dir
+        self.last_manifest_path = os.path.join(session_dir, MANIFEST_FILENAME)
+
+    def clean_targets(
+        self,
+        targets: List[TargetMatch],
+        dry_run: bool = False,
+        force_secret: bool = False,
+    ) -> List[CleanActionResult]:
+        """
+        批量清理目标项：在 ~/.Trash/AppSupport_Cleanup_<timestamp>/ 建立原子隔离区与 manifest.json。
+
+        清单采用写前日志 (write-ahead)：任何移动之前先把全部计划条目连同原始路径落盘，
+        之后每移动一项立即更新一次。无论在哪个环节被打断 (Ctrl-C / 崩溃 / 断电)，
+        已归档的条目都能被 rollback 识别，不会出现“文件搬走了却没有清单”的黑洞。
+        """
+        self.last_session_id = None
+        self.last_quarantine_dir = None
+        self.last_manifest_path = None
+
+        outcomes: List[Optional[CleanActionResult]] = [None] * len(targets)
+        planned: List[Tuple[int, TargetMatch]] = []
+
+        # 1. 逐项预检 (L4 红线 / 安全防线 / 存在性 / 敏感凭据)，确定真正需要移动的目标
+        for idx, target in enumerate(targets):
+            blocked_or_skipped = self._validate_before_clean(target, dry_run=dry_run, force_secret=force_secret)
+            if blocked_or_skipped is not None:
+                outcomes[idx] = blocked_or_skipped
+                continue
+
+            if dry_run:
+                outcomes[idx] = CleanActionResult(
+                    target=target,
+                    success=True,
+                    size_freed=target.size_bytes,
+                    is_dry_run=True,
+                    method_used="dry_run",
+                    message="[Dry-run] 模拟归档至原子隔离区成功",
+                )
+                continue
+
+            planned.append((idx, target))
+
+        if dry_run or not planned:
+            return [o for o in outcomes if o is not None]
+
+        # 2. 建立时间戳隔离会话；未启用隔离区或创建失败时退化为系统废纸篓兜底 (无清单，不可 rollback)
+        session_id: Optional[str] = None
+        session_dir: Optional[str] = None
+        created_at: Optional[str] = None
+        if self.use_quarantine:
+            try:
+                session_id, session_dir, created_at = self.quarantine_manager.create_session_paths()
+            except OSError:
+                session_dir = None
+
+        if session_dir is None or session_id is None:
+            for idx, target in planned:
+                ok, msg = self._move_to_trash(target.resolved_path)
+                outcomes[idx] = CleanActionResult(
+                    target=target,
+                    success=ok,
+                    size_freed=target.size_bytes if ok else 0,
+                    is_dry_run=False,
+                    method_used="trash" if ok else "failed",
+                    message=msg,
+                )
+            return [o for o in outcomes if o is not None]
+
+        # 3. 写前日志：先为全部目标分配相对路径并把计划条目落盘，此时还没有移动任何文件
+        reserved: Set[str] = set()
+        entries: List[Tuple[int, TargetMatch, Dict[str, Any], str]] = []
+        planned_at = datetime.now().astimezone().isoformat(timespec="seconds")
+        for idx, target in planned:
+            path = target.resolved_path
+            rel_target = self._allocate_relative_target(session_dir, path, reserved)
+            reserved.add(rel_target)
+            entry = {
                 "name": os.path.basename(path) or rel_target,
                 "app_id": target.tool_id or "unknown",
                 "app_name": target.tool_name or "Unknown",
@@ -490,119 +672,79 @@ class SafeCleaner:
                 "size_bytes": target.size_bytes,
                 "risk_level": target.risk_level,
                 "reason": target.description or target.safety_reason,
-                "cleaned_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+                "cleaned_at": planned_at,
                 "rolled_back": False,
+                "state": ITEM_STATE_PLANNED,
             }
-            return True, f"已原子归档至隔离区 ({session_id}/{rel_target})", dest_path, item_entry
-        except Exception as e:
-            return False, f"移入隔离区失败: {e}", None, None
+            entries.append((idx, target, entry, os.path.join(session_dir, rel_target)))
 
-    def clean_target(self, target: TargetMatch, dry_run: bool = False, force_secret: bool = False) -> CleanActionResult:
-        """执行单个目标的清理（默认创建单目标原子隔离会话并写入 manifest.json）"""
-        results = self.clean_targets([target], dry_run=dry_run, force_secret=force_secret)
-        return results[0]
+        manifest_items = [entry for _, _, entry, _ in entries]
 
-    def clean_targets(
-        self,
-        targets: List[TargetMatch],
-        dry_run: bool = False,
-        force_secret: bool = False,
-    ) -> List[CleanActionResult]:
-        """批量清理目标项：在 ~/.Trash/AppSupport_Cleanup_<timestamp>/ 建立原子隔离区与 manifest.json"""
-        self.last_session_id = None
-        self.last_quarantine_dir = None
-        self.last_manifest_path = None
+        def _persist(status: str) -> None:
+            self.quarantine_manager.write_manifest(session_dir, {
+                "version": MANIFEST_VERSION,
+                "session_id": session_id,
+                "created_at": created_at,
+                "quarantine_dir": session_dir,
+                "total_reclaimed_bytes": sum(
+                    it["size_bytes"] for it in manifest_items if it["state"] == ITEM_STATE_MOVED
+                ),
+                "status": status,
+                "items": manifest_items,
+            })
 
-        results: List[CleanActionResult] = []
-        session_id: Optional[str] = None
-        session_dir: Optional[str] = None
-        created_at: Optional[str] = None
-        quarantine_unavailable = False
-        manifest_items: List[Dict[str, Any]] = []
+        _persist("moving")
 
-        for target in targets:
-            blocked_or_skipped = self._validate_before_clean(target, dry_run=dry_run, force_secret=force_secret)
-            if blocked_or_skipped is not None:
-                results.append(blocked_or_skipped)
-                continue
-
-            if dry_run:
-                results.append(CleanActionResult(
-                    target=target,
-                    success=True,
-                    size_freed=target.size_bytes,
-                    is_dry_run=True,
-                    method_used="dry_run",
-                    message="[Dry-run] 模拟归档至原子隔离区成功",
-                ))
-                continue
-
-            # 尝试使用时间戳原子隔离区归档
-            if self.use_quarantine and not quarantine_unavailable:
-                if session_dir is None:
-                    try:
-                        session_id, session_dir, created_at = self.quarantine_manager.create_session_paths()
-                    except OSError:
-                        quarantine_unavailable = True
-
-                if session_dir is not None and session_id is not None:
-                    ok, msg, q_path, item_entry = self._move_into_quarantine(target, session_dir, session_id)
-                    if ok and item_entry is not None:
-                        manifest_items.append(item_entry)
-                        results.append(CleanActionResult(
-                            target=target,
-                            success=True,
-                            size_freed=target.size_bytes,
-                            is_dry_run=False,
-                            method_used="quarantine",
-                            message=msg,
-                            quarantine_path=q_path,
-                            session_id=session_id,
-                        ))
-                        continue
-                    # 移动失败时记录错误
-                    results.append(CleanActionResult(
+        # 4. 逐项移动；每成功一项立即更新清单，打断也不会丢失已移动条目的原始路径
+        try:
+            for idx, target, entry, dest_path in entries:
+                entry["state"] = ITEM_STATE_MOVING
+                try:
+                    ok, msg = self._move_into_quarantine(target, dest_path, session_id)
+                except BaseException:
+                    entry["state"] = ITEM_STATE_INTERRUPTED
+                    raise
+                if ok:
+                    entry["state"] = ITEM_STATE_MOVED
+                    entry["moved_at"] = datetime.now().astimezone().isoformat(timespec="seconds")
+                    _persist("moving")
+                    outcomes[idx] = CleanActionResult(
+                        target=target,
+                        success=True,
+                        size_freed=target.size_bytes,
+                        is_dry_run=False,
+                        method_used="quarantine",
+                        message=msg,
+                        quarantine_path=dest_path,
+                        session_id=session_id,
+                    )
+                else:
+                    entry["state"] = ITEM_STATE_NOT_MOVED
+                    entry["error"] = msg
+                    _persist("moving")
+                    outcomes[idx] = CleanActionResult(
                         target=target,
                         success=False,
                         size_freed=0,
                         is_dry_run=False,
                         method_used="failed",
                         message=msg,
-                    ))
-                    continue
-
-            # 兜底：使用系统 trash CLI / AppleScript 移入废纸篓
-            ok, msg = self._move_to_trash(target.resolved_path)
-            freed = target.size_bytes if ok else 0
-            results.append(CleanActionResult(
-                target=target,
-                success=ok,
-                size_freed=freed,
-                is_dry_run=False,
-                method_used="trash" if ok else "failed",
-                message=msg,
-            ))
-
-        # 仅当隔离区确实归档了条目时写入 manifest.json，否则清理空会话目录
-        if session_dir is not None and session_id is not None:
-            if manifest_items:
-                manifest = {
-                    "version": MANIFEST_VERSION,
-                    "session_id": session_id,
-                    "created_at": created_at,
-                    "quarantine_dir": session_dir,
-                    "total_reclaimed_bytes": sum(it["size_bytes"] for it in manifest_items),
-                    "status": "active",
-                    "items": manifest_items,
-                }
-                manifest_path = self.quarantine_manager.write_manifest(session_dir, manifest)
-                self.last_session_id = session_id
-                self.last_quarantine_dir = session_dir
-                self.last_manifest_path = manifest_path
+                    )
+        except BaseException:
+            states = {it["state"] for it in manifest_items}
+            if states <= {ITEM_STATE_PLANNED, ITEM_STATE_NOT_MOVED}:
+                # 一项都没搬走：没有东西需要回滚，连同只含计划的清单一起清掉
+                shutil.rmtree(session_dir, ignore_errors=True)
             else:
-                try:
-                    os.rmdir(session_dir)
-                except OSError:
-                    pass
+                _persist("interrupted")
+                self._remember_session(session_id, session_dir)
+            raise
 
-        return results
+        if any(it["state"] == ITEM_STATE_MOVED for it in manifest_items):
+            _persist("active")
+            self._remember_session(session_id, session_dir)
+        else:
+            # 全部移动失败：没有任何归档条目，清理只含计划的会话目录
+            shutil.rmtree(session_dir, ignore_errors=True)
+
+        return [o for o in outcomes if o is not None]

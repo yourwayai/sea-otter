@@ -7,6 +7,8 @@ import shutil
 import tempfile
 import unittest
 import json
+from datetime import datetime
+from unittest import mock
 
 from sea_otter.scanner import TargetMatch
 from sea_otter.safety import RiskLevel
@@ -249,11 +251,12 @@ class TestQuarantineRollback(unittest.TestCase):
             with open(cleaner.last_manifest_path, "r", encoding="utf-8") as f:
                 manifest = json.load(f)
 
-            self.assertEqual(manifest["version"], "1.2.0")
+            self.assertEqual(manifest["version"], "1.3.0")
             self.assertEqual(manifest["session_id"], cleaner.last_session_id)
             self.assertEqual(manifest["total_reclaimed_bytes"], 29)
             self.assertEqual(manifest["status"], "active")
             self.assertEqual(len(manifest["items"]), 4)
+            self.assertTrue(all(it["state"] == "moved" for it in manifest["items"]))
             self.assertEqual(manifest["items"][0]["app_id"], "skype")
             self.assertEqual(manifest["items"][0]["original_path"], skype_dir)
             self.assertEqual(manifest["items"][0]["risk_level"], "L2_ORPHAN")
@@ -440,3 +443,157 @@ class TestBatch2SafetyHardening(unittest.TestCase):
             self.assertEqual(res.method_used, "blocked")
             self.assertIn("严格排除路径", res.message)
             self.assertTrue(os.path.isfile(excluded_file), "规则排除路径内的文件应被硬拦截")
+
+
+def _target(path, size=10, level="L2_ORPHAN"):
+    return TargetMatch(
+        category="data_and_history", raw_path=str(path), resolved_path=str(path), description="t",
+        size_bytes=size, file_count=1, contains_secrets=False, is_model_weight=False,
+        default_selected=True, is_safe=True, safety_reason="ok", risk_level=level,
+        tool_id="t", tool_name="T",
+    )
+
+
+class TestWriteAheadManifest(unittest.TestCase):
+    """清单必须先于任何移动落盘：被打断的清理不能产生 rollback 看不见的黑洞"""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="sea_otter_wal_")
+        self.work = os.path.join(self.tmp, "work")
+        self.trash = os.path.join(self.tmp, ".Trash")
+        os.makedirs(self.work)
+        os.makedirs(self.trash)
+        self.items = []
+        for i in range(3):
+            d = os.path.join(self.work, f"item{i}")
+            os.makedirs(d)
+            with open(os.path.join(d, "data.txt"), "w") as f:
+                f.write("x")
+            self.items.append(d)
+        self.real_move = shutil.move
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _cleaner(self):
+        return SafeCleaner(use_trash=True, use_quarantine=True, quarantine_base_dir=self.trash)
+
+    def test_manifest_is_written_before_the_first_move(self):
+        seen = {}
+        calls = {"n": 0}
+
+        def checking_move(src, dst, *a, **k):
+            calls["n"] += 1
+            if calls["n"] == 1:  # 只在第一次移动时检查：此时所有条目都应已写入清单且尚未移动
+                session_dir = os.path.dirname(dst)
+                manifest_path = os.path.join(session_dir, "manifest.json")
+                seen["exists_at_first_move"] = os.path.isfile(manifest_path)
+                if os.path.isfile(manifest_path):
+                    with open(manifest_path, "r", encoding="utf-8") as f:
+                        m = json.load(f)
+                    seen["states"] = [it["state"] for it in m["items"]]
+                    seen["originals"] = [it["original_path"] for it in m["items"]]
+            return self.real_move(src, dst, *a, **k)
+
+        with mock.patch("sea_otter.cleaner.shutil.move", side_effect=checking_move):
+            results = self._cleaner().clean_targets([_target(p) for p in self.items], dry_run=False)
+        self.assertTrue(all(r.success for r in results))
+        self.assertTrue(seen["exists_at_first_move"], "第一次移动之前 manifest.json 就必须已经落盘")
+        self.assertEqual(seen["states"], ["planned", "planned", "planned"])
+        self.assertEqual(seen["originals"], self.items)
+
+    def test_interrupted_clean_keeps_moved_items_rollbackable(self):
+        cleaner = self._cleaner()
+        calls = {"n": 0}
+
+        def move_then_interrupt(src, dst, *a, **k):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise KeyboardInterrupt
+            return self.real_move(src, dst, *a, **k)
+
+        with mock.patch("sea_otter.cleaner.shutil.move", side_effect=move_then_interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                cleaner.clean_targets([_target(p) for p in self.items], dry_run=False)
+
+        self.assertEqual(cleaner.last_session_id, "cleanup_" + os.path.basename(cleaner.last_quarantine_dir)[len(QUARANTINE_DIR_PREFIX):])
+        qm = QuarantineManager(quarantine_base_dir=self.trash)
+        sessions = qm.list_sessions()
+        self.assertEqual(len(sessions), 1, "被中断的会话必须对 rollback 可见")
+        self.assertEqual(sessions[0]["status"], "interrupted")
+        states = [it["state"] for it in sessions[0]["items"]]
+        self.assertEqual(states[0], "moved")
+        self.assertEqual(states[1], "interrupted")
+        self.assertEqual(states[2], "planned")
+        self.assertFalse(os.path.exists(self.items[0]), "第一项已被归档")
+        self.assertTrue(os.path.isdir(self.items[1]) and os.path.isdir(self.items[2]), "未移动的项原路径必须完好")
+
+        report = qm.rollback_session(cleaner.last_session_id, dry_run=False)
+        self.assertEqual(report.restored_count, 1)
+        self.assertEqual(report.failed_count, 0)
+        self.assertTrue(os.path.isfile(os.path.join(self.items[0], "data.txt")), "已归档项应被恢复")
+        self.assertTrue(all(r.skipped for r in report.results[1:]), "未移动的项应标记为跳过而非失败")
+
+    def test_all_moves_failing_leaves_no_session(self):
+        parent = os.path.join(self.tmp, "locked")
+        cache = os.path.join(parent, "Cache")
+        os.makedirs(cache)
+        os.chmod(parent, 0o500)
+        try:
+            results = self._cleaner().clean_targets([_target(cache)], dry_run=False)
+        finally:
+            os.chmod(parent, 0o755)
+        self.assertFalse(results[0].success)
+        self.assertIsNone(self._cleaner().last_session_id)
+        self.assertEqual(QuarantineManager(quarantine_base_dir=self.trash).list_sessions(), [], "没有归档任何条目时不应留下空会话")
+
+    def test_session_directory_claim_is_atomic(self):
+        qm = QuarantineManager(quarantine_base_dir=self.trash)
+        dt = datetime(2027, 1, 2, 3, 4, 5)
+        taken = os.path.join(self.trash, f"{QUARANTINE_DIR_PREFIX}20270102_030405")
+        os.makedirs(taken)  # 同一秒内另一个清理会话已经占了同名目录
+        with open(os.path.join(taken, "other.txt"), "w") as f:
+            f.write("other")
+        sid, session_dir, _ = qm.create_session_paths(now=dt)
+        self.assertEqual(sid, "cleanup_20270102_030405_2")
+        self.assertNotEqual(session_dir, taken)
+        self.assertTrue(os.path.isdir(session_dir))
+        self.assertTrue(os.path.isfile(os.path.join(taken, "other.txt")), "不得复用/破坏别人的会话目录")
+
+    def test_legacy_manifest_without_state_field_still_restores(self):
+        cleaner = self._cleaner()
+        cleaner.clean_targets([_target(self.items[0])], dry_run=False)
+        with open(cleaner.last_manifest_path, "r", encoding="utf-8") as f:
+            manifest = json.load(f)
+        # 还原成 1.2.0 时代的清单：没有 state 字段
+        manifest["version"] = "1.2.0"
+        for it in manifest["items"]:
+            it.pop("state", None)
+        QuarantineManager.write_manifest(cleaner.last_quarantine_dir, manifest)
+        report = QuarantineManager(quarantine_base_dir=self.trash).rollback_session(cleaner.last_session_id)
+        self.assertEqual(report.restored_count, 1)
+        self.assertTrue(os.path.isdir(self.items[0]))
+
+    def test_interrupted_legacy_session_without_manifest_is_visible(self):
+        legacy = os.path.join(self.trash, f"{QUARANTINE_DIR_PREFIX}20260601_000000")
+        os.makedirs(os.path.join(legacy, "Cache"))
+        with open(os.path.join(legacy, "Cache", "a.bin"), "wb") as f:
+            f.write(b"aaa")
+        qm = QuarantineManager(quarantine_base_dir=self.trash)
+
+        sessions = qm.list_sessions()
+        self.assertEqual(len(sessions), 1)
+        self.assertEqual(sessions[0]["status"], "interrupted")
+        self.assertTrue(sessions[0]["missing_manifest"])
+        self.assertEqual(sessions[0]["session_id"], "cleanup_20260601_000000")
+        self.assertEqual([it["name"] for it in sessions[0]["items"]], ["Cache"])
+
+        report = qm.rollback_session("cleanup_20260601_000000", dry_run=False)
+        self.assertEqual(report.restored_count, 0)
+        self.assertEqual(report.failed_count, 1, "无法自动回滚必须明确报错，而不是静默成功")
+        self.assertIn("手动移回", report.results[0].message)
+        self.assertTrue(os.path.isfile(os.path.join(legacy, "Cache", "a.bin")), "归档文件不得被误动")
+
+        # 完全空的同名目录不算会话
+        os.makedirs(os.path.join(self.trash, f"{QUARANTINE_DIR_PREFIX}20260602_000000"))
+        self.assertEqual(len(qm.list_sessions()), 1)

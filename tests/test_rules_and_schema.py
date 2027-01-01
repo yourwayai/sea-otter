@@ -58,7 +58,7 @@ class TestRuleSchemaV12(unittest.TestCase):
             "id": "Invalid_ID_Uppercase",
             "name": "Invalid Tool",
             "category": "ide",
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]}
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]}
         }
         is_valid, errors = validate_rule_schema_v12(invalid_rule)
         self.assertFalse(is_valid)
@@ -69,7 +69,7 @@ class TestRuleSchemaV12(unittest.TestCase):
             "id": "valid-id",
             "name": "Tool",
             "category": "invalid-category-xyz",
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]}
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]}
         }
         is_valid, errors = validate_rule_schema_v12(invalid_rule)
         self.assertFalse(is_valid)
@@ -86,7 +86,7 @@ class TestRuleSchemaV12(unittest.TestCase):
                     {"id": "browser-beta", "name": "Browser Beta", "channel": "beta"}
                 ]
             },
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]}
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]}
         }
         is_valid, errors = validate_rule_schema_v12(valid_rule)
         self.assertTrue(is_valid, errors)
@@ -100,7 +100,7 @@ class TestRuleSchemaV12(unittest.TestCase):
                     {"id": "missing-name"} # 缺少 name
                 ]
             },
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]}
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]}
         }
         is_valid, errors = validate_rule_schema_v12(invalid_rule)
         self.assertFalse(is_valid)
@@ -120,7 +120,7 @@ class TestRuleSchemaV12(unittest.TestCase):
                     }
                 ]
             },
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]}
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]}
         }
         is_valid, errors = validate_rule_schema_v12(valid_rule)
         self.assertTrue(is_valid, errors)
@@ -137,7 +137,7 @@ class TestRuleSchemaV12(unittest.TestCase):
                     }
                 ]
             },
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]}
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]}
         }
         is_valid, errors = validate_rule_schema_v12(invalid_regex_rule)
         self.assertFalse(is_valid)
@@ -166,7 +166,7 @@ class TestSchemaAdditionalPropertiesAndChannels(unittest.TestCase):
                     }
                 ],
             },
-            "targets": {"caches": [{"path": "/a", "description": "desc"}]},
+            "targets": {"caches": [{"path": "~/Library/Application Support/FakeTool/Cache", "description": "desc"}]},
         }
         rule.update(extra)
         return rule
@@ -217,3 +217,86 @@ class TestSchemaAdditionalPropertiesAndChannels(unittest.TestCase):
         rel_props = ch_props["related_channels"]["items"]["properties"]
         self.assertIn("cache_path", rel_props)
         self.assertIn("process_name", rel_props)
+
+
+class TestRuleTargetPathPolicy(unittest.TestCase):
+    """规则目标路径策略：安全层会硬拦截的路径不应出现在规则里，validate 阶段就要报出来"""
+
+    def _rule(self, path, extra=None):
+        rule = {
+            "id": "policy-probe",
+            "name": "Policy Probe",
+            "category": "cli-agent",
+            "targets": {"data_and_history": [{"path": path, "description": "desc"}]},
+        }
+        if extra:
+            rule.update(extra)
+        return rule
+
+    def test_dangerous_target_paths_are_rejected(self):
+        for path in (
+            "~/Library/Keychains",
+            "~/Library/Keychains/login.keychain-db",
+            "~/Library/Mobile Documents/com~apple~CloudDocs",
+            "~/Library/Application Support/com.apple.TCC",
+            "~/.ssh",
+            "~/.ssh/*",
+            "~/.gnupg/private-keys-v1.d",
+            "~/.aws/credentials",
+            "~/.kube/config",
+            "~/.config/sea-otter/rules/evil.yaml",
+            "~/.netrc",
+            "~/.zshrc",
+            "/Volumes/External",
+            "~/*",
+            "~/Documents",
+        ):
+            is_valid, errors = validate_rule_schema_v12(self._rule(path))
+            self.assertFalse(is_valid, f"危险路径应被策略拒绝: {path}")
+            self.assertTrue(any("不应出现在规则中" in e for e in errors), f"{path}: {errors}")
+
+    def test_ordinary_target_paths_still_pass_policy(self):
+        from sea_otter.validator import validate_target_path_policy
+        for path in (
+            "~/.cursor",
+            "~/.config/zed",
+            "~/.local/share/fake-tool",
+            "~/Library/Application Support/FakeTool/Cache",
+            "~/Library/Application Support/Cherry*Studio/IndexedDB",
+            "~/Library/Preferences/ByHost/com.example.tool.ShipIt.*.plist",
+            "/usr/local/bin/cursor",
+            "/Volumes/Ext/AppData/FakeTool",
+        ):
+            self.assertIsNone(validate_target_path_policy(path), f"普通目标路径不应被策略误伤: {path}")
+
+    def test_policy_also_covers_sub_targets_channels_and_ghost_roots(self):
+        rule = self._rule("~/Library/Application Support/FakeTool")
+        rule["targets"]["data_and_history"][0]["sub_targets"] = [
+            {"path": "~/Library/Keychains", "description": "sub"}
+        ]
+        is_valid, errors = validate_rule_schema_v12(rule)
+        self.assertFalse(is_valid)
+        self.assertTrue(any("sub_targets[0]" in e and "不应出现在规则中" in e for e in errors), errors)
+
+        rule = self._rule("~/Library/Application Support/FakeTool", extra={
+            "channels": {
+                "current_channel": "stable",
+                "related_channels": [
+                    {"id": "beta", "name": "Beta", "channel": "beta", "data_path": "~/.aws"}
+                ],
+            }
+        })
+        is_valid, errors = validate_rule_schema_v12(rule)
+        self.assertFalse(is_valid)
+        self.assertTrue(any("data_path" in e and "不应出现在规则中" in e for e in errors), errors)
+
+        rule = self._rule("~/Library/Application Support/FakeTool", extra={
+            "ghost_rules": {
+                "root_patterns": [
+                    {"regex": "^.*$", "description": "everything", "target_roots": ["~/Library/Keychains"]}
+                ]
+            }
+        })
+        is_valid, errors = validate_rule_schema_v12(rule)
+        self.assertFalse(is_valid)
+        self.assertTrue(any("target_roots" in e and "不应出现在规则中" in e for e in errors), errors)

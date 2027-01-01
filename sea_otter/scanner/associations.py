@@ -19,7 +19,7 @@ from sea_otter.safety import (
     validate_target_safety,
 )
 from sea_otter.scanner.common import (
-    compute_path_size_and_count,
+    compute_path_stats,
     extract_process_identifiers,
     sanitize_bundle_id_for_spotlight,
 )
@@ -859,6 +859,7 @@ class AssociationEngine:
         targets: List[TargetMatch] = []
         detection_matches: List[str] = []
         seen_paths: Set[str] = set()
+        now_ts = self.now if self.now is not None else time.time()
 
         for raw_root in self.roots:
             root_path = normalize_path(raw_root)
@@ -881,17 +882,24 @@ class AssociationEngine:
                 if res.status != "orphaned":
                     continue
 
-                size_bytes, file_count = compute_path_size_and_count(entry.path)
+                size_bytes, file_count, newest_write = compute_path_stats(entry.path)
                 secret_res = SecretLeakAuditor.inspect_path(entry.path)
+                # 近期写入守卫：判为孤儿但目录近 7 天仍有写入，说明宿主应用可能装在探测不到的位置
+                recent_write_days = (now_ts - newest_write) / 86400 if newest_write > 0 else None
                 risk_lvl, is_safe, safety_reason = assess_risk_level(
                     target_path=entry.path,
                     software_status="orphaned",
                     contains_secrets=secret_res.contains_secrets,
                     category="data_and_history",
+                    recent_write_days=recent_write_days,
                 )
                 if not is_safe or risk_lvl == RiskLevel.L4_DANGER:
                     continue
-
+                # 三级启发式只是“应用名归一化 + 闲置阈值”的推测，并非确证已卸载，
+                # 不得以“明确已卸载”(L2) 默认勾选，需用户显式确认
+                if res.tier == 3 and risk_lvl == RiskLevel.L2_ORPHAN:
+                    risk_lvl = RiskLevel.L3_IN_USE
+                    safety_reason = "三级启发式推导的疑似孤儿 (非确证已卸载)，需确认后清理"
                 seen_paths.add(entry.path)
                 targets.append(TargetMatch(
                     category="data_and_history",
@@ -902,7 +910,10 @@ class AssociationEngine:
                     file_count=file_count,
                     contains_secrets=secret_res.contains_secrets,
                     is_model_weight=False,
-                    default_selected=not secret_res.contains_secrets,
+                    default_selected=(
+                        not secret_res.contains_secrets
+                        and risk_lvl in (RiskLevel.L1_SAFE, RiskLevel.L2_ORPHAN)
+                    ),
                     is_safe=is_safe,
                     safety_reason=safety_reason,
                     risk_level=risk_lvl.value if isinstance(risk_lvl, RiskLevel) else str(risk_lvl),

@@ -9,6 +9,11 @@ detection:
   app_paths:
     - /Applications/Kiro.app
 
+# 运行中的进程一律锁定为 L4：没有 protection 块的规则在应用运行时也不会被保护
+protection:
+  process_names:
+    - "Kiro"
+
 targets:
   configs:
     - path: ~/.kiro

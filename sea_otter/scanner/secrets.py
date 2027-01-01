@@ -135,6 +135,8 @@ class SecretLeakAuditor:
 
     MAX_TEXT_READ_BYTES = 256 * 1024
     MAX_SQLITE_BYTES = 2 * 1024 * 1024
+    # 目录遍历本身的条目上界 (目录 + 文件)，仅用于给超大目录树兜底，不限制凭据文件名的识别
+    MAX_VISITED_ENTRIES = 50_000
 
     @classmethod
     def _is_credential_filename(cls, basename: str) -> bool:
@@ -260,13 +262,20 @@ class SecretLeakAuditor:
         return found_keys
 
     @classmethod
-    def _inspect_single_file(cls, filepath: str) -> Tuple[bool, List[str]]:
+    def _inspect_single_file(
+        cls,
+        filepath: str,
+        inspect_content: bool = True,
+    ) -> Tuple[bool, List[str]]:
+        """审计单个文件；inspect_content=False 时只按文件名判定，不读取任何内容"""
         basename = os.path.basename(filepath)
         lower_name = basename.lower()
         _, ext = os.path.splitext(lower_name)
 
         fname_match = cls._is_credential_filename(basename)
         matched_keys: List[str] = []
+        if not inspect_content:
+            return fname_match, matched_keys
 
         if ext in cls.SQLITE_EXTENSIONS:
             matched_keys = cls._scan_sqlite_file(filepath)
@@ -289,9 +298,14 @@ class SecretLeakAuditor:
         path: str,
         max_files: int = 400,
         declared_contains_secrets: bool = False,
+        max_entries: int = MAX_VISITED_ENTRIES,
     ) -> SecretAuditResult:
         """
         对目标文件或目录执行深度敏感凭据隐私审计。
+
+        max_files 只限制“读取文件内容”的数量；按文件名识别凭据文件是零 I/O 的，不受该上限约束，
+        否则排在 400 个普通文件之后的 credentials.json 会被静默当作普通文件放行。
+        max_entries 给目录遍历本身设一个上界，避免超大目录树拖慢扫描。
         """
         normalized = normalize_path(path)
         matched_files: List[str] = []
@@ -329,9 +343,10 @@ class SecretLeakAuditor:
             _record_file(os.path.basename(normalized), fname_hit, keys)
         elif os.path.isdir(normalized) and not os.path.islink(normalized):
             scanned = 0
+            visited = 0
             stack = [normalized]
             try:
-                while stack and scanned < max_files:
+                while stack and visited < max_entries:
                     current = stack.pop()
                     try:
                         with os.scandir(current) as it:
@@ -340,7 +355,7 @@ class SecretLeakAuditor:
                         continue
 
                     for entry in entries:
-                        if scanned >= max_files:
+                        if visited >= max_entries:
                             break
                         if entry.is_symlink():
                             continue
@@ -348,13 +363,22 @@ class SecretLeakAuditor:
                             low_d = entry.name.lower()
                             if low_d in cls.EXCLUDED_SUBDIRS or "venv" in low_d:
                                 continue
+                            visited += 1
                             stack.append(entry.path)
                         elif entry.is_file(follow_symlinks=False):
-                            scanned += 1
-                            fname_hit, keys = cls._inspect_single_file(entry.path)
-                            if fname_hit or keys:
-                                rel = os.path.relpath(entry.path, normalized)
-                                _record_file(rel, fname_hit, keys)
+                            visited += 1
+                            # 凭据文件名命中时不占用内容扫描配额：名字识别零 I/O，必须无条件执行；
+                            # 这类文件数量很少，即便配额已满也照常读取内容，以给出准确的严重度
+                            name_hit = cls._is_credential_filename(entry.name)
+                            if name_hit or scanned < max_files:
+                                scanned += 1
+                                fname_hit, keys = cls._inspect_single_file(
+                                    entry.path,
+                                    inspect_content=name_hit or scanned <= max_files,
+                                )
+                                if fname_hit or keys:
+                                    rel = os.path.relpath(entry.path, normalized)
+                                    _record_file(rel, fname_hit, keys)
             except OSError:
                 pass
 

@@ -3,8 +3,17 @@
 负责对收录的 YAML 规则进行 Schema v1.2 规范校验（支持通道分支、端侧模型与幽灵目录规则）。
 """
 
+import os
 import re
-from typing import Any, List, Tuple
+from typing import Any, List, Optional, Tuple
+
+from sea_otter.safety import (
+    PROTECTED_SYSTEM_PATHS,
+    get_protected_user_roots,
+    is_protected_home_asset,
+    is_system_redline_path,
+    normalize_path,
+)
 
 SCHEMA_VERSION = "v1.2"
 
@@ -68,6 +77,33 @@ def _check_unknown_keys(obj: dict, allowed: set, context: str, errors: List[str]
         errors.append(f"{context} 包含未定义的额外字段: {', '.join(unknown)}")
 
 
+def validate_target_path_policy(path: str) -> Optional[str]:
+    """
+    规则目标路径策略：规则不应声明安全层本来就会硬拦截的路径 (系统红线库 / 开发者核心资产 /
+    受保护的系统或用户根目录 / 卷根)。这类路径出现在规则里几乎总是写错了，在 `rules validate`
+    阶段就报出来，比等到 clean 时被静默拦截要清楚得多。合法返回 None，否则返回错误说明。
+    """
+    if not isinstance(path, str) or not path.strip():
+        return None
+    norm = normalize_path(path)
+    # 含通配符时额外检查通配符之前的字面部分，避免 ~/Library/Keychains/* 这类写法绕过检查
+    static_prefix = norm.split("*", 1)[0].rstrip("/\\")
+    for candidate in dict.fromkeys((norm, static_prefix)):
+        if not candidate:
+            continue
+        is_redline, redline_reason = is_system_redline_path(candidate)
+        if is_redline:
+            return f"目标路径命中系统红线库，不应出现在规则中 ({redline_reason}): {path}"
+        hit, home_reason = is_protected_home_asset(candidate)
+        if hit:
+            return f"目标路径命中开发者核心资产保护，不应出现在规则中 ({home_reason}): {path}"
+        if candidate in PROTECTED_SYSTEM_PATHS or candidate in get_protected_user_roots():
+            return f"目标路径指向受保护的系统/用户根目录，不应出现在规则中: {path}"
+        if len([p for p in candidate.split(os.sep) if p]) <= 2:
+            return f"目标路径层级过浅 (卷根/用户根)，存在整盘删除风险，不应出现在规则中: {path}"
+    return None
+
+
 def validate_target_item(item: Any, path_context: str = "target") -> List[str]:
     """校验单项目标 (targetItem) 规范"""
     errors = []
@@ -78,6 +114,10 @@ def validate_target_item(item: Any, path_context: str = "target") -> List[str]:
     # 1. 必填字段
     if "path" not in item or not isinstance(item["path"], str) or not item["path"].strip():
         errors.append(f"{path_context}: 缺少非空字符串 path 字段")
+    else:
+        policy_error = validate_target_path_policy(item["path"])
+        if policy_error:
+            errors.append(f"{path_context}: {policy_error}")
     if "description" not in item or not isinstance(item["description"], str) or not item["description"].strip():
         errors.append(f"{path_context}: 缺少非空字符串 description 字段")
 
@@ -139,6 +179,12 @@ def validate_channels(channels: Any) -> List[str]:
                 for opt_str in ["channel", "data_path", "cache_path", "process_name", "app_bundle_id", "app_path"]:
                     if opt_str in ch and not isinstance(ch[opt_str], str):
                         errors.append(f"{ctx}.{opt_str} 必须是字符串")
+                # 通道的数据/缓存目录同样是清理目标，必须通过路径策略
+                for target_key in ("data_path", "cache_path"):
+                    if isinstance(ch.get(target_key), str):
+                        policy_error = validate_target_path_policy(ch[target_key])
+                        if policy_error:
+                            errors.append(f"{ctx}.{target_key}: {policy_error}")
     return errors
 
 
@@ -177,6 +223,11 @@ def validate_ghost_rules(ghost_rules: Any) -> List[str]:
                 if "target_roots" in pat:
                     if not isinstance(pat["target_roots"], list) or not all(isinstance(r, str) for r in pat["target_roots"]):
                         errors.append(f"{ctx}.target_roots 必须是字符串列表")
+                    else:
+                        for root in pat["target_roots"]:
+                            policy_error = validate_target_path_policy(root)
+                            if policy_error:
+                                errors.append(f"{ctx}.target_roots: {policy_error}")
 
     return errors
 

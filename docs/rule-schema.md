@@ -312,3 +312,24 @@ targets:
    规则文件存放于独立仓库（如 `devsweep-rules`），客户端启动或执行 `devsweep update` 时从 GitHub 拉取最新规则 YAML，无需频繁发布客户端版本。
 2. **社区贡献模式**：
    任何开发者发现某个新兴 AI 工具清理不干净时，只需提交一个单文件的 YAML Pull Request，审核合入即可惠及所有用户。
+
+## 6. 加载时校验与目标路径策略
+
+`scan` / `clean` 加载规则时（内置规则、`SEA_OTTER_RULES_DIR` 与 `~/.config/sea-otter/rules`）会强制执行 `validate_rule_schema_v12`：
+解析通过但校验失败的规则**不会进入扫描与清理**，仅在 stderr 告警一次；显式点名该规则 ID 时命令以退出码 `2` 结束。`sea-otter rules list / validate` 仍以非严格模式加载，以便把失败项如实报出来。
+
+除字段规范外，校验器对 `targets`（含 `sub_targets`）、`channels.related_channels[].data_path / cache_path` 与 `ghost_rules.root_patterns[].target_roots` 执行**目标路径策略**，下列路径不允许出现在规则中：
+
+| 类别 | 示例 | 依据 |
+| :--- | :--- | :--- |
+| 系统红线库 | `~/Library/Keychains`、`~/Library/Mobile Documents`、`~/Library/Application Support/com.apple.TCC` | 安全层本来就会硬拦截，出现在规则里几乎总是写错 |
+| 开发者核心资产 | `~/.ssh`、`~/.gnupg`、`~/.aws`、`~/.kube`、`~/.netrc`、`~/.config/sea-otter` | 与“软件是否已卸载”无关，任何规则都不得声明 |
+| 受保护的根目录 | `/`、`/System`、`/Users/<user>`、`~/Documents`、`/Volumes/<卷名>` | 整盘 / 整卷删除风险 |
+
+含通配符的路径会额外检查 `*` 之前的字面部分，`~/.ssh/*`、`~/Library/Keychains/*.db` 这类写法同样被拒绝。普通工具目录（`~/.cursor`、`~/.config/zed`、`~/Library/Application Support/<Tool>/Cache`、`/usr/local/bin/<cli>`）不受影响。
+
+### 6.1 撰写规则时的存活探测建议
+
+- **`protection.process_names` 必填**：没有 `protection` 块的规则在应用运行时也不会被锁定为 L4。进程按可执行身份精确匹配，Electron 应用若可执行文件名是通用的 `Electron`，应填写 `.app` 名称（例如 `"WorkBuddy AI"`）。
+- **`detection` 覆盖全部安装渠道**：CLI 规则除固定路径外还会按可执行文件名在 `PATH` 中查找（覆盖 Homebrew / npm 全局 / 版本管理器）；内嵌于桌面端的 CLI（如 ChatGPT.app 内的 Codex）要把宿主 App 的 `app_paths` / `app_bundle_id` 一并列入。
+- **近期写入守卫**：即使探测全部落空，只要工具名下任一目标在近 7 天内有文件写入，就会按 L3 处理、不默认勾选。这是安装渠道探测盲区的兜底，不能替代正确的 `detection`。

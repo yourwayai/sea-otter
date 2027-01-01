@@ -6,9 +6,17 @@ homepage: https://www.workbuddy.ai
 detection:
   app_bundle_id:
     - com.workbuddy.workbuddy
+    - com.workbuddy.workbuddy-ai
     - dev.genie.workbuddy
   app_paths:
     - /Applications/WorkBuddy.app
+    - /Applications/WorkBuddy AI.app
+
+# 应用可执行文件名为通用的 Electron，进程只能按 .app 名称 (WorkBuddy AI) 识别
+protection:
+  process_names:
+    - "WorkBuddy AI"
+    - "WorkBuddy"
 
 targets:
   credentials:
