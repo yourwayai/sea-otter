@@ -3,16 +3,20 @@ Sea-Otter 测试: 扫描引擎各专项扫描器测试（细粒度裁剪、端�
 """
 
 import os
+import io
 import time
+import shutil
 import tempfile
 import threading
 import unittest
-import subprocess
 import json
 import sqlite3
 import plistlib
 import yaml
+from contextlib import redirect_stderr
+from unittest import mock
 
+import fixtures
 from sea_otter.scanner import (
     RuleScanner,
     AIModelScanner,
@@ -21,6 +25,7 @@ from sea_otter.scanner import (
     AssociationEngine,
     SecretLeakAuditor,
     compute_path_size_and_count,
+    compute_path_stats,
 )
 from sea_otter.safety import RiskLevel
 from sea_otter.cleaner import SafeCleaner
@@ -539,6 +544,7 @@ class TestAssociationEngine(unittest.TestCase):
                 }, f)
             with open(os.path.join(orphan_plist_dir, "cache.bin"), "wb") as f:
                 f.write(b"123456")
+            self._set_tree_time(orphan_plist_dir, now - 30 * 86400)  # 长期未动，而非仍在写入
 
             # 2. 已安装应用的辅助启动器 Bundle ID 目录 -> 前缀回溯判定为 installed
             helper_dir = os.path.join(support_dir, "com.example.demoapp.launcher")
@@ -591,6 +597,7 @@ class TestAssociationEngine(unittest.TestCase):
             os.makedirs(uninstalled_dir)
             with open(os.path.join(uninstalled_dir, "history.db"), "wb") as f:
                 f.write(b"history_bytes")
+            self._set_tree_time(uninstalled_dir, now - 30 * 86400)  # 长期未动，而非仍在写入
 
             # 另一个在进程中运行的应用目录
             running_dir = os.path.join(support_dir, "RunningToolDir")
@@ -720,7 +727,10 @@ class TestAssociationEngine(unittest.TestCase):
             self.assertEqual(match.association_tier, 3)
             self.assertEqual(match.association_method, "heuristic")
             self.assertGreaterEqual(match.inactive_days, 200)
-            self.assertEqual(match.risk_level, RiskLevel.L2_ORPHAN.value)
+            # 三级只是启发式推测：不得标成“明确已卸载”并默认勾选，必须是需确认的 L3
+            self.assertEqual(match.risk_level, RiskLevel.L3_IN_USE.value)
+            self.assertFalse(match.default_selected)
+            self.assertTrue(match.is_safe)
 
 
 class TestSecretLeakAuditor(unittest.TestCase):
@@ -798,32 +808,32 @@ class TestSecretLeakAuditor(unittest.TestCase):
             self.assertFalse(os.path.exists(db_path + "-wal"))
 
     def test_scanner_and_preclean_secret_warning_output(self):
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            rules_dir = os.path.join(tmp_dir, "rules")
-            data_dir = os.path.join(tmp_dir, "Users", "tester", "Library", "Application Support", "LegacyAI")
-            os.makedirs(rules_dir)
-            os.makedirs(data_dir)
-
-            with open(os.path.join(data_dir, "oauth_creds.json"), "w", encoding="utf-8") as f:
-                json.dump({"access_token": "tok_legacy_12345", "api_key": "sk-legacy-1234567890abcdef"}, f)
+        temp_root, home = fixtures.build_fake_home(tool_ids=[])
+        try:
+            data_dir = os.path.join(home, "Library", "Application Support", "LegacyAI")
+            fixtures.write(os.path.join(data_dir, "oauth_creds.json"),
+                           '{"access_token": "tok_legacy_12345", "api_key": "sk-legacy-1234567890abcdef"}')
+            fixtures.age_tree(data_dir, 30)  # 长期未动的已卸载残留 (而非仍在写入的在用目录)
 
             rule_yaml = {
                 "id": "legacy-ai",
                 "name": "Legacy AI",
                 "category": "desktop-agent",
                 "vendor": "Legacy",
+                "detection": {"cli_binaries": ["~/.nonexistent/bin/legacy-ai"]},
                 "targets": {
                     "data_and_history": [
-                        {"path": data_dir, "description": "残留工作区目录"}
+                        {"path": "~/Library/Application Support/LegacyAI", "description": "残留工作区目录"}
                     ]
                 },
             }
-            with open(os.path.join(rules_dir, "legacy-ai.yaml"), "w", encoding="utf-8") as f:
-                yaml.safe_dump(rule_yaml, f, allow_unicode=True)
+            # 同一条规则注册为沙箱 HOME 的用户规则，供 CLI 子进程使用
+            fixtures.write_user_rule(home, "legacy-ai.yaml", yaml.safe_dump(rule_yaml, allow_unicode=True))
 
             # 1. RuleScanner 扫描应自动升级包含明文凭据的目录
-            scanner = RuleScanner(rules_dir=rules_dir)
-            report = scanner.scan_tool(rule_yaml)
+            report = RuleScanner().scan_tool(dict(rule_yaml, targets={
+                "data_and_history": [{"path": data_dir, "description": "残留工作区目录"}]
+            }))
             self.assertEqual(len(report.targets), 1)
             t = report.targets[0]
             self.assertTrue(t.contains_secrets)
@@ -833,25 +843,47 @@ class TestSecretLeakAuditor(unittest.TestCase):
             self.assertTrue(any("oauth_creds.json" in fn for fn in t.secret_findings))
 
             # 2. CLI clean --dry-run（未加 --include-secrets）应安全跳过并提示备份/授权
-            env = dict(os.environ)
-            env["SEA_OTTER_RULES_DIR"] = rules_dir
-            proc_skip = subprocess.run(
-                ["sea-otter", "clean", "legacy-ai", "--dry-run"],
-                capture_output=True, text=True, env=env,
-            )
-            self.assertEqual(proc_skip.returncode, 0)
+            proc_skip = fixtures.run_cli(home, "clean", "legacy-ai", "--dry-run")
+            self.assertEqual(proc_skip.returncode, 0, proc_skip.stderr)
             self.assertIn("隐私安全提示", proc_skip.stdout)
             self.assertIn("--include-secrets", proc_skip.stdout)
 
             # 3. CLI clean --include-secrets --dry-run 应在清理前展示高危隐私告警与备份/抹除提示
-            proc_warn = subprocess.run(
-                ["sea-otter", "clean", "legacy-ai", "--include-secrets", "--dry-run"],
-                capture_output=True, text=True, env=env,
-            )
-            self.assertEqual(proc_warn.returncode, 0)
+            proc_warn = fixtures.run_cli(home, "clean", "legacy-ai", "--include-secrets", "--dry-run")
+            self.assertEqual(proc_warn.returncode, 0, proc_warn.stderr)
             self.assertIn("高危隐私告警", proc_warn.stdout)
             self.assertIn("备份", proc_warn.stdout)
             self.assertIn("oauth_creds.json", proc_warn.stdout)
+        finally:
+            fixtures.cleanup(temp_root)
+
+    def test_credential_filename_after_many_siblings_is_not_missed(self):
+        """内容扫描有 400 个文件的上限，但按文件名识别凭据文件是零 I/O 的，绝不能因此被静默跳过"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for i in range(400):
+                with open(os.path.join(tmp_dir, f"a{i:03d}.json"), "w", encoding="utf-8") as f:
+                    f.write('{"theme": "dark"}')
+            with open(os.path.join(tmp_dir, "zz-credentials.json"), "w", encoding="utf-8") as f:
+                f.write('{"api_key": "sk-abcdefghijklmnopqrstuvwxyz0123456789"}')
+            res = SecretLeakAuditor.inspect_path(tmp_dir)
+            self.assertTrue(res.contains_secrets, "排在 400 个普通文件之后的凭据文件也必须被审计到")
+            self.assertEqual(res.severity, "high")
+            self.assertTrue(any("zz-credentials.json" in fn for fn in res.findings))
+
+            # 嵌套在 400 个兄弟文件之后的子目录里同样不能漏
+            nested = os.path.join(tmp_dir, "zz", "nested", "auth.json")
+            os.makedirs(os.path.dirname(nested))
+            shutil.move(os.path.join(tmp_dir, "zz-credentials.json"), nested)
+            res = SecretLeakAuditor.inspect_path(tmp_dir)
+            self.assertTrue(res.contains_secrets)
+
+    def test_secret_audit_traversal_is_bounded(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for i in range(30):
+                with open(os.path.join(tmp_dir, f"f{i:03d}.bin"), "wb") as f:
+                    f.write(b"x")
+            self.assertFalse(SecretLeakAuditor.inspect_path(tmp_dir, max_entries=5).contains_secrets)
+            self.assertEqual(SecretLeakAuditor.inspect_path(tmp_dir, max_entries=5).matched_files, [])
 
 
 class TestScannerPerformanceAndConcurrency(unittest.TestCase):
@@ -1123,14 +1155,14 @@ class TestBatch3PerformanceAndAlignment(unittest.TestCase):
 
             scanner = RuleScanner(rules_dir=rules_dir)
             import sea_otter.scanner.rules as rules_mod
-            orig = rules_mod.compute_path_size_and_count
+            orig = rules_mod.compute_path_stats
             calls = []
 
             def recording(path, parallel=True, known_subdir_stats=None):
                 calls.append(parallel)
                 return orig(path, parallel=parallel, known_subdir_stats=known_subdir_stats)
 
-            with mock.patch.object(rules_mod, "compute_path_size_and_count", side_effect=recording):
+            with mock.patch.object(rules_mod, "compute_path_stats", side_effect=recording):
                 scanner.scan_all(
                     include_root_orphans=False,
                     include_channel_redundancy=False,
@@ -1141,7 +1173,7 @@ class TestBatch3PerformanceAndAlignment(unittest.TestCase):
             self.assertTrue(all(p is False for p in calls), f"外层并行时内层不应再创建线程池: {calls}")
 
             calls.clear()
-            with mock.patch.object(rules_mod, "compute_path_size_and_count", side_effect=recording):
+            with mock.patch.object(rules_mod, "compute_path_stats", side_effect=recording):
                 scanner.scan_all(
                     include_root_orphans=False,
                     include_channel_redundancy=False,
@@ -1268,3 +1300,234 @@ class TestSpacedExecutableNameMatching(unittest.TestCase):
         ])
         self.assertEqual(scanner2._check_running_processes(["jan"]), [])
         self.assertEqual(scanner2._check_running_processes(["RealName"]), [scanner2._process_snapshot[0]])
+
+
+class TestRecentWriteGuard(unittest.TestCase):
+    """近期写入守卫：安装探测落空 (版本管理器 / 内嵌 / 改名) 但目录仍在被写入的工具，绝不能默认勾选"""
+
+    def _rule(self, paths):
+        items = [{"path": p, "description": "d"} for p in paths]
+        return {
+            "id": "undetected-tool",
+            "name": "Undetected Tool",
+            "category": "cli-agent",
+            "detection": {"cli_binaries": ["/nonexistent/bin/undetected-tool-xyz"]},
+            "targets": {"data_and_history": items},
+        }
+
+    def test_scan_tool_demotes_freshly_written_orphan_to_l3(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            fresh = os.path.join(tmp_dir, "FreshTool")
+            old = os.path.join(tmp_dir, "OldTool")
+            for d in (fresh, old):
+                os.makedirs(d)
+                with open(os.path.join(d, "state.db"), "wb") as f:
+                    f.write(b"state")
+            fixtures.age_tree(old, 30)
+            # 两个相互独立的工具：一个仍在被写入，一个长期未动
+            rule = self._rule([fresh])
+            rule["targets"]["data_and_history"].append({"path": old, "description": "d"})
+            old_rule = dict(rule, id="undetected-old-tool", name="Undetected Old Tool",
+                            targets={"data_and_history": [{"path": old, "description": "d"}]})
+            report = RuleScanner().scan_tool(rule)
+            self.assertEqual(report.status, "orphaned", "探测层面确实没找到软件，状态不变")
+            t = report.targets[0]
+            self.assertEqual(t.resolved_path, fresh)
+            self.assertEqual(t.risk_level, RiskLevel.L3_IN_USE.value)
+            self.assertFalse(t.default_selected)
+            self.assertIn("写入记录", t.safety_reason)
+
+            old_report = RuleScanner().scan_tool(old_rule)
+            self.assertEqual(old_report.targets[0].risk_level, RiskLevel.L2_ORPHAN.value, "长期未动的残留不受守卫影响")
+            self.assertTrue(old_report.targets[0].default_selected)
+
+    def test_guard_signal_is_tool_wide(self):
+        """同一工具名下只要有一处近期写入 (哪怕只在子目标里)，全部目标都按疑似在用处理"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            parent = os.path.join(tmp_dir, "Tool", "Data")
+            attachments = os.path.join(parent, "attachments")
+            other = os.path.join(tmp_dir, "Tool", "Cache")
+            for d in (parent, attachments, other):
+                os.makedirs(d)
+                with open(os.path.join(d, "f.bin"), "wb") as f:
+                    f.write(b"x")
+            rule = {
+                "id": "undetected-tool",
+                "name": "Undetected Tool",
+                "category": "cli-agent",
+                "targets": {
+                    "data_and_history": [
+                        {"path": parent, "description": "d",
+                         "sub_targets": [{"path": attachments, "description": "s", "prunable": True}]}
+                    ],
+                    "caches": [{"path": other, "description": "c"}],
+                },
+            }
+            fixtures.age_tree(parent, 30)
+            fixtures.age_tree(other, 30)
+            # 只有子目录里有新鲜写入
+            with open(os.path.join(attachments, "recent.log"), "wb") as f:
+                f.write(b"fresh")
+            report = RuleScanner().scan_tool(rule)
+            self.assertEqual(len(report.targets), 3)
+            for t in report.targets:
+                self.assertEqual(t.risk_level, RiskLevel.L3_IN_USE.value, t.resolved_path)
+                self.assertFalse(t.default_selected)
+
+    def test_ds_store_writes_do_not_count_as_activity(self):
+        """Finder 浏览目录会写 .DS_Store，这不代表软件仍在使用"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            d = os.path.join(tmp_dir, "Tool")
+            os.makedirs(d)
+            with open(os.path.join(d, "state.db"), "wb") as f:
+                f.write(b"state")
+            fixtures.age_tree(d, 30)
+            with open(os.path.join(d, ".DS_Store"), "wb") as f:
+                f.write(b"finder")
+            report = RuleScanner().scan_tool(self._rule([d]))
+            self.assertEqual(report.targets[0].risk_level, RiskLevel.L2_ORPHAN.value)
+
+    def test_compute_path_stats_reports_newest_content_mtime(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = os.path.join(tmp_dir, "app")
+            sub = os.path.join(root, "sub", "deep")
+            os.makedirs(sub)
+            with open(os.path.join(sub, "a.bin"), "wb") as f:
+                f.write(b"a" * 100)
+            with open(os.path.join(root, "b.txt"), "wb") as f:
+                f.write(b"b" * 50)
+            fixtures.age_tree(root, 30)
+            old_ts = os.lstat(os.path.join(sub, "a.bin")).st_mtime
+
+            for parallel in (False, True):
+                size, count, newest = compute_path_stats(root, parallel=parallel)
+                self.assertEqual((size, count), (150, 2))
+                self.assertAlmostEqual(newest, old_ts, delta=1)
+            self.assertEqual(compute_path_size_and_count(root), (150, 2), "旧接口保持 (size, count) 二元组")
+
+            fresh = os.path.join(root, "c.log")
+            with open(fresh, "wb") as f:
+                f.write(b"c")
+            _, _, newest = compute_path_stats(root)
+            self.assertAlmostEqual(newest, os.lstat(fresh).st_mtime, delta=1)
+
+            # 单文件 / 符号链接 / 不存在
+            self.assertEqual(compute_path_stats(fresh)[0], 1)
+            link = os.path.join(tmp_dir, "link")
+            os.symlink(fresh, link)
+            self.assertEqual(compute_path_stats(link)[2], os.lstat(link).st_mtime)
+            self.assertEqual(compute_path_stats(os.path.join(tmp_dir, "missing")), (0, 0, 0.0))
+
+    def test_association_engine_demotes_recently_written_orphan(self):
+        """Tier 1 判为孤儿但目录近 7 天仍有写入 -> L3；同一引擎下做旧的孤儿仍是 L2"""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            apps_dir = os.path.join(tmp_dir, "Applications")
+            support_dir = os.path.join(tmp_dir, "Users", "tester", "Library", "Application Support")
+            os.makedirs(apps_dir)
+            os.makedirs(support_dir)
+            for name in ("com.example.recent", "com.example.stale"):
+                d = os.path.join(support_dir, name)
+                os.makedirs(d)
+                with open(os.path.join(d, "data.bin"), "wb") as f:
+                    f.write(b"x")
+                with open(os.path.join(d, "Info.plist"), "wb") as f:
+                    plistlib.dump({"CFBundleIdentifier": name, "CFBundleName": name}, f)
+            fixtures.age_tree(os.path.join(support_dir, "com.example.stale"), 30)
+            engine = AssociationEngine(roots=[support_dir], app_dirs=[apps_dir], rules=[], use_spotlight=False,
+                                       running_processes=[])
+            by_name = {os.path.basename(t.resolved_path): t for t in engine.scan().targets}
+            self.assertEqual(by_name["com.example.recent"].risk_level, RiskLevel.L3_IN_USE.value)
+            self.assertFalse(by_name["com.example.recent"].default_selected)
+            self.assertEqual(by_name["com.example.stale"].risk_level, RiskLevel.L2_ORPHAN.value)
+            self.assertTrue(by_name["com.example.stale"].default_selected)
+
+
+class TestDetectionHardening(unittest.TestCase):
+    """安装探测：PATH 查找覆盖非固定路径的 CLI 安装；规则加载强制 Schema 校验"""
+
+    def test_cli_binary_found_on_path_counts_as_installed(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            bin_dir = os.path.join(tmp_dir, "version-manager", "bin")
+            os.makedirs(bin_dir)
+            exe = os.path.join(bin_dir, "zz-fixture-cli-xyz")
+            with open(exe, "w") as f:
+                f.write("#!/bin/sh\n")
+            os.chmod(exe, 0o755)
+            rule = {
+                "id": "zz-fixture-cli-xyz",
+                "detection": {"cli_binaries": [os.path.join(tmp_dir, "declared", "zz-fixture-cli-xyz")]},
+                "targets": {},
+            }
+            scanner = RuleScanner(rules_dir=tmp_dir)
+            with mock.patch.dict(os.environ, {"PATH": tmp_dir}):
+                self.assertFalse(scanner.detect_software_installed(rule)[0], "不在 PATH 上时仍判定为未安装")
+            with mock.patch.dict(os.environ, {"PATH": bin_dir + os.pathsep + tmp_dir}):
+                installed, matches = scanner.detect_software_installed(rule)
+            self.assertTrue(installed)
+            self.assertTrue(any("PATH" in m for m in matches), matches)
+
+    def test_strict_loading_rejects_rules_failing_schema(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            rules_dir = os.path.join(tmp_dir, "rules")
+            data_dir = os.path.join(tmp_dir, "Users", "tester", "Library", "Application Support", "Good")
+            os.makedirs(rules_dir)
+            os.makedirs(data_dir)
+            with open(os.path.join(rules_dir, "good.yaml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({
+                    "id": "good", "name": "Good", "category": "cli-agent",
+                    "targets": {"caches": [{"path": data_dir, "description": "d"}]},
+                }, f)
+            with open(os.path.join(rules_dir, "bad.yaml"), "w", encoding="utf-8") as f:
+                yaml.safe_dump({
+                    "id": "bad", "name": "Bad", "category": "not-a-category",
+                    "targets": {"caches": [{"path": data_dir, "description": "d"}]},
+                }, f)
+            scanner = RuleScanner(rules_dir=rules_dir)
+
+            err = io.StringIO()
+            with redirect_stderr(err):
+                strict = scanner.load_rules()
+            self.assertEqual([r["id"] for r in strict], ["good"], "校验失败的规则不得进入扫描/清理")
+            self.assertEqual(len(scanner.load_errors), 1)
+            self.assertIn("未通过 Schema 校验", err.getvalue())
+
+            lax = scanner.load_rules(strict=False)
+            self.assertEqual(sorted(r["id"] for r in lax), ["bad", "good"], "rules validate 仍需看到原始规则")
+            self.assertEqual(scanner.known_tool_ids(), {"good", "root-orphans", "channel-redundancy", "orphan-associations"})
+
+            # 同一个问题在一次进程内只告警一次
+            err2 = io.StringIO()
+            with redirect_stderr(err2):
+                scanner.load_rules()
+                scanner.load_rules()
+            self.assertEqual(err2.getvalue().count("未通过 Schema 校验"), 0)
+
+    def test_all_builtin_rules_declare_running_protection(self):
+        """每条内置规则都应声明 process_names，否则应用运行时也不会被锁定为 L4"""
+        missing = [r["id"] for r in fixtures.load_builtin_rules() if not r.get("protection", {}).get("process_names")]
+        self.assertEqual(missing, [], f"缺少 protection.process_names 的规则: {missing}")
+
+    def test_workbuddy_ai_electron_processes_are_matched(self):
+        """真实样本：WorkBuddy AI 的可执行文件名是通用的 Electron，只能靠 .app 名称识别"""
+        scanner = RuleScanner()
+        scanner._process_snapshot = [
+            "  86051 /Applications/WorkBuddy AI.app/Contents/MacOS/Electron",
+            "  86052 /Applications/WorkBuddy AI.app/Contents/Frameworks/WorkBuddy AI Helper (GPU).app/Contents/MacOS/WorkBuddy AI Helper (GPU) --type=gpu-process",
+            "  86053 /Applications/WorkBuddy AI.app/Contents/Frameworks/WorkBuddy AI Helper.app/Contents/MacOS/WorkBuddy AI Helper --type=renderer",
+            "  86060 /Applications/Safari.app/Contents/MacOS/Safari",
+        ]
+        hits = scanner._check_running_processes(["WorkBuddy AI"])
+        self.assertEqual(len(hits), 2, "主进程与至少一个 Helper 应命中 (每个名字最多记录 2 条)")
+        self.assertTrue(all("WorkBuddy AI.app" in h for h in hits))
+        self.assertEqual(scanner._check_running_processes(["Safari"]), [scanner._process_snapshot[3]], "其它应用只命中自己")
+
+    def test_codex_rule_recognizes_chatgpt_desktop_bundle(self):
+        """Codex 内嵌于 ChatGPT 桌面端 (Bundle ID com.openai.codex)，规则必须能据此判定“已安装”"""
+        codex = next(r for r in fixtures.load_builtin_rules() if r["id"] == "codex")
+        det = codex.get("detection", {})
+        self.assertIn("com.openai.codex", det.get("app_bundle_id", []))
+        self.assertIn("/Applications/ChatGPT.app", det.get("app_paths", []))
+        workbuddy = next(r for r in fixtures.load_builtin_rules() if r["id"] == "workbuddy")
+        self.assertIn("com.workbuddy.workbuddy-ai", workbuddy["detection"]["app_bundle_id"])
+        self.assertIn("/Applications/WorkBuddy AI.app", workbuddy["detection"]["app_paths"])
+        self.assertIn("WorkBuddy AI", workbuddy["protection"]["process_names"])

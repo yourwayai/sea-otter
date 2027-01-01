@@ -46,7 +46,7 @@ Traditional Mac cleanup apps (such as CleanMyMac or AppCleaner) typically rely o
 - 🔗 **Three-Tier Reverse Association Engine (`AssociationEngine`, `--associations`)**: Resolves decoupled app/folder names via `Info.plist` / `CFBundleIdentifier` lookup, curated signature DB (`Code` → VS Code, `com.openai.chat` → ChatGPT), and **180-day** idle heuristic probing.
 - 🔑 **Deep Secret Leak Auditing (`SecretLeakAuditor`, `--secrets`)**: Audits JSON, YAML, `.env`, PEM private keys, and read-only SQLite databases for plaintext `access_token`, `api_key`, `secret`, and `private_key` (without exposing raw values), displaying high-risk privacy badges and pre-clean backup/wipe warnings.
 - 🤖 **Native Agentic MCP Server (`sea-otter-mcp`)**: Implements JSON-RPC 2.0 over stdio using only the Python standard library (no third-party MCP SDK), exposing `sea_otter_scan`, `sea_otter_clean` (with mandatory dry-run preview & confirmation guard), and `sea_otter_rollback` to Antigravity, Claude Code, and Cursor.
-- ⏪ **Atomic Quarantine & Lossless Rollback (`sea-otter rollback`)**: Archives cleaned items into `~/.Trash/AppSupport_Cleanup_<timestamp>/` with a structured `manifest.json` (v1.2.0), automatic name collision disambiguation, conflict protection, and one-command restoration.
+- ⏪ **Atomic Quarantine & Lossless Rollback (`sea-otter rollback`)**: Archives cleaned items into `~/.Trash/AppSupport_Cleanup_<timestamp>/` with a structured `manifest.json` (v1.3.0, write-ahead: the manifest is persisted before anything is moved, so an interrupted cleanup stays rollbackable), automatic name collision disambiguation, conflict protection, and one-command restoration.
 
 ---
 
@@ -64,13 +64,16 @@ For modern developers and AI storage governance, **safety precedes everything**.
 ### Four Absolute Safety Pillars
 
 1. **System Redline Vault (Hardcoded Immunity)**:
-   - Strictly blocks `com.apple.TCC`, `AddressBook`, `CallHistoryDB`, `CloudDocs`, `Keychain`, `com.apple.sharedfilelist`, `Safari`, `Mail`, `Photos`, and native macOS system folders.
+   - Strictly blocks `com.apple.TCC`, `AddressBook`, `CallHistoryDB`, `CloudDocs`, `Keychains` (`~/Library/Keychains/login.keychain-db`), `Mobile Documents` (iCloud Drive data), `Messages`, `Calendars`, `Accounts`, `com.apple.sharedfilelist`, `Safari`, `Mail`, `Photos`, and native macOS system folders.
+   - Developer credential assets — `~/.ssh`, `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.netrc`, `~/.config/sea-otter` — are hard-blocked as well, regardless of whether an app is installed. Rules pointing at any of these locations are rejected by `rules validate` and never loaded.
 2. **Multi-Dimensional Survival Cross-Validation (Process & Lock Guard)**:
    - Cross-references the system process table (`pgrep`), background daemons, and singleton locks (`SingletonLock`). Active apps are locked as **`🔵 Running (Protected)`**.
+   - **Recent-Write Guard**: when a tool is not detected at any known install location but files inside its directories were still written within the last 7 days (version-manager installs, CLIs bundled inside another app, renamed apps), it is classified as **L3 suspected-in-use** — never as "clearly uninstalled" and never selected by default.
 3. **Code Workspace & Repository Immunity**:
    - Probes candidate paths for `.git`, `.svn`, `.hg`, and `.obsidian`, and enforces `exclude_paths` (including wildcard descendant checks) to guarantee zero accidental loss of source code or user settings.
 4. **Atomic Quarantine & Secret Auditing**:
    - Moves cleaned targets into `~/.Trash/AppSupport_Cleanup_<timestamp>/` with `manifest.json` for lossless `sea-otter rollback`; plaintext OAuth tokens and keys are tagged with 🔑 and skipped unless explicitly authorized.
+   - The manifest is a write-ahead log: after a Ctrl-C, crash, or power loss, archived items remain visible in `rollback --list` and can be restored in one command. Manifest-less sessions left behind by older versions are listed too, flagged for manual review.
 
 ---
 
@@ -136,8 +139,9 @@ sea-otter/
 │   ├── mcp_server.py            # Native Agentic MCP Server (JSON-RPC 2.0 over stdio)
 │   ├── ui.py                    # Terminal formatting & badges
 │   └── cli.py                   # CLI dispatcher & interactive console
-├── tests/                       # Modular unit test suite (80 tests)
-│   ├── test_suite.py            # Aggregated entry point (python3 tests/test_suite.py)
+├── tests/                       # Modular unit test suite (159 tests; CLI cases run inside a throwaway HOME sandbox)
+│   ├── fixtures.py              # Sandbox HOME fixtures (independent of, and never touching, the host machine's real data)
+│   ├── test_suite.py            # Aggregated entry point (python3 tests/test_suite.py, no install needed)
 │   ├── test_rules_and_schema.py # Rules & Rule Schema v1.2 validation
 │   ├── test_safety.py           # Safety guard, redline vault & workspace immunity
 │   ├── test_service.py          # Orchestration service (mode resolution & selection)
@@ -259,6 +263,8 @@ sea-otter clean cursor --include-secrets --dry-run
 # Execute cleanup without interactive confirmation (archives to ~/.Trash quarantine)
 sea-otter clean cursor -y
 ```
+
+> **Exit codes**: `0` all succeeded; `1` some items could not be archived, or confirmation was not obtained in a non-interactive environment (stdin closed); `2` unrecognized tool ID (typo, or the rule was rejected at load time by schema validation); `130` interrupted by Ctrl-C. Items already archived when a `clean` is interrupted stay in the quarantine session — run `sea-otter rollback <session_id>` as prompted to restore them. A real `rollback` (especially `--force` overwrite) requires confirmation as well: an interactive `y/N` prompt, or an explicit `-y` in `--json` mode.
 
 ### 3. Atomic Quarantine & Lossless Rollback (`rollback`)
 ```bash

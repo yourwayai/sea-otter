@@ -10,6 +10,7 @@ from typing import List, Optional, Sequence
 
 from sea_otter.scanner import (
     AssociationEngine,
+    BUILTIN_TOOL_IDS,
     ChannelRedundancyScanner,
     RootOrphanScanner,
     RuleScanner,
@@ -24,6 +25,18 @@ VALID_CLEAN_MODES = ("default", "models", "slim", "ghosts", "channels", "associa
 # 这些清理模式本身即针对 L3 在用软件减负项，无需用户再显式传 --include-l3
 _L3_IMPLICIT_CLEAN_MODES = ("models", "slim", "channels")
 _GHOST_CATEGORIES = ("ghost", "skeleton", "locks", "temp_images")
+
+
+def find_unknown_tool_ids(scanner: RuleScanner, tools: Optional[Sequence[str]]) -> List[str]:
+    """
+    找出用户显式指定、却无法对应任何规则或内置扫描器的工具 ID。
+    拼错 ID (curser) 或规则因校验失败被拒绝加载都会落到这里：与其静默报告“没有可清理目标”，
+    不如让调用方明确知道请求没有被理解。
+    """
+    if not tools:
+        return []
+    known = scanner.known_tool_ids() | set(BUILTIN_TOOL_IDS)
+    return [t for t in tools if t and t not in known]
 
 
 def resolve_scan_mode(

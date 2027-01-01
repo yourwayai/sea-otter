@@ -11,6 +11,7 @@ import subprocess
 import json
 import yaml
 
+import fixtures
 from sea_otter.scanner import RuleScanner
 from sea_otter.mcp_server import (
     MCPStdioServer,
@@ -86,6 +87,7 @@ class TestMCPServer(unittest.TestCase):
                 f.write(b"x" * 2048)
             with open(auth_file, "w", encoding="utf-8") as f:
                 json.dump({"access_token": "tok_mcp_demo_12345"}, f)
+            fixtures.age_tree(app_dir, 30)  # 已卸载、长期未动的残留 (而非仍在写入的在用目录)
 
             rule_yaml = {
                 "id": "mcp-demo",
@@ -272,6 +274,7 @@ class TestMCPBatch2Hardening(unittest.TestCase):
             cache_file = os.path.join(cache_dir, "bundle.cache")
             with open(cache_file, "wb") as f:
                 f.write(b"original-bytes")
+            fixtures.age_tree(app_dir, 30)  # 已卸载、长期未动的残留
 
             rule_yaml = {
                 "id": "mcp-rb",
@@ -351,3 +354,55 @@ class TestMCPBatch2Hardening(unittest.TestCase):
             self.assertEqual(confirm_payload["restored_count"], 1)
             with open(cache_file, "rb") as f:
                 self.assertEqual(f.read(), b"original-bytes")
+
+
+class TestMCPSafetyGates(unittest.TestCase):
+    """MCP 工具对 Agent 暴露的是“成功/失败”语义：拼错的工具 ID 不能伪装成“没有可清理目标”"""
+
+    def _service(self):
+        """独立临时目录中的一条已卸载工具规则 (残留做旧 30 天)，保证与真实 HOME 无关"""
+        root = tempfile.mkdtemp(prefix="sea_otter_mcp_gate_")
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        rules_dir = os.path.join(root, "rules")
+        data_dir = os.path.join(root, "Users", "tester", "Library", "Application Support", "McpGate")
+        os.makedirs(rules_dir)
+        fixtures.write(os.path.join(data_dir, "cache.bin"), b"c" * 64)
+        fixtures.age_tree(data_dir, 30)
+        with open(os.path.join(rules_dir, "mcp-gate.yaml"), "w", encoding="utf-8") as f:
+            yaml.safe_dump({
+                "id": "mcp-gate", "name": "MCP Gate", "category": "desktop-agent",
+                "targets": {"caches": [{"path": data_dir, "description": "cache"}]},
+            }, f)
+        return SeaOtterMCPService(scanner_factory=lambda: RuleScanner(rules_dir=rules_dir))
+
+    def _call(self, service, name, arguments):
+        resp = MCPStdioServer(service=service).handle_message({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        })
+        self.assertIn("result", resp, resp)
+        return resp["result"]
+
+    def test_unknown_tool_ids_are_reported_as_errors(self):
+        service = self._service()
+        for tool in ("sea_otter_scan", "sea_otter_clean"):
+            result = self._call(service, tool, {"tools": ["mcp-gat"], "dry_run": True})
+            self.assertTrue(result["isError"], f"{tool} 对拼错的 ID 必须返回 isError")
+            self.assertIn("Unknown tool IDs: mcp-gat", result["content"][0]["text"])
+
+        result = self._call(service, "sea_otter_scan", {"tools": "mcp-gate"})  # 类型非法
+        self.assertTrue(result["isError"])
+
+        result = self._call(service, "sea_otter_scan", {"tools": ["mcp-gate"]})
+        self.assertFalse(result["isError"])
+        payload = json.loads(result["content"][0]["text"])
+        self.assertEqual([t["id"] for t in payload["tools"]], ["mcp-gate"])
+
+    def test_clean_still_requires_both_dry_run_false_and_confirm(self):
+        service = self._service()
+        result = self._call(service, "sea_otter_clean", {"tools": ["mcp-gate"], "dry_run": False})
+        self.assertFalse(result["isError"])
+        payload = json.loads(result["content"][0]["text"])
+        self.assertTrue(payload["is_dry_run"], "缺少 confirm=true 时必须停留在预览")
+        self.assertTrue(payload["needs_confirmation"])
+        self.assertEqual(payload["candidate_count"], 1)

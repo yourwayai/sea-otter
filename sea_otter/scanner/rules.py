@@ -7,6 +7,8 @@ import os
 import re
 import sys
 import glob
+import time
+import shutil
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -16,7 +18,8 @@ import yaml
 
 from sea_otter.safety import RiskLevel, assess_risk_level, normalize_path
 from sea_otter.scanner.common import (
-    compute_path_size_and_count,
+    PathStats,
+    compute_path_stats,
     extract_process_identifiers,
     sanitize_bundle_id_for_spotlight,
 )
@@ -26,6 +29,10 @@ from sea_otter.scanner.secrets import SecretAuditResult, SecretLeakAuditor
 from sea_otter.scanner.orphans import RootOrphanScanner
 from sea_otter.scanner.channels import ChannelRedundancyScanner
 from sea_otter.scanner.associations import AssociationEngine
+from sea_otter.validator import validate_rule_schema_v12
+
+# 不来自 YAML 规则、但同样可作为 scan/clean 过滤 ID 的内置专项扫描器
+BUILTIN_TOOL_IDS = ("root-orphans", "channel-redundancy", "orphan-associations")
 
 
 class RuleScanner:
@@ -62,6 +69,7 @@ class RuleScanner:
         self._process_snapshot: Optional[List[str]] = None
         self._installed_bundle_ids: Optional[Set[str]] = None
         self._spotlight_cache: Dict[str, bool] = {}
+        self._warned_errors: Set[Tuple[str, str]] = set()
         self.load_errors: List[Tuple[str, str]] = []
 
     def _get_process_snapshot(self, refresh: bool = False) -> List[str]:
@@ -91,14 +99,21 @@ class RuleScanner:
             self._installed_bundle_ids = bid_set
         return bid_set
 
-    def _get_path_size_and_count(
+    def _get_path_stats(
         self,
         path: str,
-        known_subdir_stats: Optional[Dict[str, Tuple[int, int]]] = None,
+        known_subdir_stats: Optional[Dict[str, PathStats]] = None,
         parallel: bool = True,
-    ) -> Tuple[int, int]:
-        """计算单个文件或目录的大小与文件总数（基于多级 os.scandir 并发遍历与已统计子目录缓存复用）"""
-        return compute_path_size_and_count(path, parallel=parallel, known_subdir_stats=known_subdir_stats)
+    ) -> PathStats:
+        """计算单个文件或目录的大小、文件总数与最新写入时间（基于多级 os.scandir 并发遍历与已统计子目录缓存复用）"""
+        return compute_path_stats(path, parallel=parallel, known_subdir_stats=known_subdir_stats)
+
+    @staticmethod
+    def _recent_write_days(newest_mtime: float, now_ts: Optional[float] = None) -> Optional[float]:
+        """把工具最新写入时间换算为距今天数；无任何内容文件时返回 None (不启用近期写入守卫)"""
+        if newest_mtime <= 0:
+            return None
+        return ((now_ts if now_ts is not None else time.time()) - newest_mtime) / 86400
 
     def _check_bundle_id_installed(self, bundle_id: str) -> bool:
         """检查 macOS 上是否存在该 Bundle ID 的应用（优先本地 .app 索引，必要时查询 Spotlight 并缓存）"""
@@ -126,8 +141,14 @@ class RuleScanner:
             self._spotlight_cache[low] = found
         return found
 
-    def load_rules(self, filter_ids: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-        """加载所有或指定 ID 的 YAML 规则，支持多目录合并与 ID 去重"""
+    def load_rules(self, filter_ids: Optional[List[str]] = None, strict: bool = True) -> List[Dict[str, Any]]:
+        """
+        加载所有或指定 ID 的 YAML 规则，支持多目录合并与 ID 去重。
+
+        strict=True (默认) 时对每条规则执行 Rule Schema 校验，校验失败的规则不会进入扫描/清理：
+        一条写错路径的规则足以让 clean 去动不该动的目录，因此解析通过不等于可以执行。
+        `rules validate` 以 strict=False 加载，以便把失败项如实报出来。
+        """
         rule_map = {}
         self.load_errors = []
         for r_dir in self.rules_dirs:
@@ -138,18 +159,35 @@ class RuleScanner:
                 try:
                     with open(rf, "r", encoding="utf-8") as f:
                         data = yaml.safe_load(f)
-                        if data and isinstance(data, dict):
-                            rule_id = data.get("id")
-                            if not rule_id:
+                    if data and isinstance(data, dict):
+                        rule_id = data.get("id")
+                        if not rule_id:
+                            continue
+                        if filter_ids and rule_id not in filter_ids:
+                            continue
+                        if strict:
+                            is_valid, errors = validate_rule_schema_v12(data)
+                            if not is_valid:
+                                msg = "; ".join(errors[:3])
+                                self.load_errors.append((rf, msg))
+                                self._warn_once(rf, f"规则文件 {rf} 未通过 Schema 校验，已拒绝加载: {msg}")
                                 continue
-                            if filter_ids and rule_id not in filter_ids:
-                                continue
-                            # 后面的规则目录覆盖前面的同名规则
-                            rule_map[rule_id] = data
+                        # 后面的规则目录覆盖前面的同名规则
+                        rule_map[rule_id] = data
                 except Exception as e:
                     self.load_errors.append((rf, str(e)))
-                    print(f"警告: 读取规则文件 {rf} 失败: {e}", file=sys.stderr)
+                    self._warn_once(rf, f"读取规则文件 {rf} 失败: {e}")
         return list(rule_map.values())
+
+    def _warn_once(self, key: str, message: str) -> None:
+        """同一条规则问题在一次进程内只向 stderr 告警一次 (load_rules 会被多个步骤重复调用)"""
+        if (key, message) not in self._warned_errors:
+            self._warned_errors.add((key, message))
+            print(f"警告: {message}", file=sys.stderr)
+
+    def known_tool_ids(self) -> Set[str]:
+        """全部可用于 scan/clean 过滤的 ID：规则 ID 加上三个内置专项扫描器 ID"""
+        return {r.get("id") for r in self.load_rules() if r.get("id")} | set(BUILTIN_TOOL_IDS)
 
     def detect_software_installed(self, rule: Dict[str, Any]) -> Tuple[bool, List[str]]:
         """判定软件是否当前已安装，并返回命中凭证"""
@@ -163,11 +201,16 @@ class RuleScanner:
                 matches.append(f"App 存在: {app_path}")
                 return True, matches
 
-        # 2. 检查 cli_binaries
+        # 2. 检查 cli_binaries：先看规则声明的固定路径，再按可执行文件名在当前 PATH 中查找，
+        #    覆盖 Homebrew / npm 全局 / nvm、mise、asdf 等版本管理器等非固定路径的安装渠道
         for cli in det.get("cli_binaries", []):
             expanded = normalize_path(cli)
             if os.path.exists(expanded):
                 matches.append(f"CLI 二进制存在: {cli}")
+                return True, matches
+            exe_name = os.path.basename(expanded.rstrip(os.sep))
+            if exe_name and not any(ch in exe_name for ch in "*?[") and shutil.which(exe_name):
+                matches.append(f"CLI 在 PATH 中可用: {exe_name}")
                 return True, matches
 
         # 3. 检查 app_bundle_id (通过 Spotlight 元数据快速判定)
@@ -269,15 +312,20 @@ class RuleScanner:
                         sub_m = [sub_exp]
                     all_candidate_paths.extend(sp for sp in sub_m if os.path.exists(sp))
 
-        known_stats: Dict[str, Tuple[int, int]] = {}
+        known_stats: Dict[str, PathStats] = {}
         for cp in sorted(set(all_candidate_paths), key=lambda x: x.count(os.sep), reverse=True):
-            known_stats[cp] = self._get_path_size_and_count(
+            known_stats[cp] = self._get_path_stats(
                 cp, known_subdir_stats=known_stats, parallel=parallel_size_scan
             )
 
+        # 近期写入守卫信号：工具名下任何候选路径在窗口内仍有写入，都说明该工具可能仍在使用
+        # (与容量统计共用一次遍历取得，零额外 I/O)
+        newest_write = max((stats[2] for stats in known_stats.values()), default=0.0)
+        recent_write_days = self._recent_write_days(newest_write)
+
         for cat_name, raw_path, item, matched_paths in expanded_specs:
             for p in matched_paths:
-                    size, count = known_stats.get(p) or self._get_path_size_and_count(
+                    size, count, _ = known_stats.get(p) or self._get_path_stats(
                         p, known_subdir_stats=known_stats, parallel=parallel_size_scan
                     )
                     # 执行端侧 AI 模型与权重专项嗅探 (AIModelScanner)
@@ -307,7 +355,8 @@ class RuleScanner:
                         is_model_weight=is_model,
                         contains_secrets=has_secret,
                         category=cat_name,
-                        declared_risk_level=declared_level
+                        declared_risk_level=declared_level,
+                        recent_write_days=recent_write_days,
                     )
 
                     # 默认勾选逻辑:
@@ -368,7 +417,7 @@ class RuleScanner:
                         for sp in sub_matched:
                             if not os.path.exists(sp):
                                 continue
-                            sp_size, sp_count = known_stats.get(sp) or self._get_path_size_and_count(
+                            sp_size, sp_count, _ = known_stats.get(sp) or self._get_path_stats(
                                 sp, known_subdir_stats=known_stats, parallel=parallel_size_scan
                             )
                             sp_model_res = AIModelScanner.inspect_path(sp)
@@ -393,7 +442,8 @@ class RuleScanner:
                                 is_model_weight=sp_is_model,
                                 contains_secrets=sp_secret,
                                 category=cat_name,
-                                declared_risk_level=sp_declared_lvl
+                                declared_risk_level=sp_declared_lvl,
+                                recent_write_days=recent_write_days,
                             )
                             targets.append(TargetMatch(
                                 category=cat_name,
@@ -447,7 +497,8 @@ class RuleScanner:
                             if entry.path in existing_resolved:
                                 continue
                             if compiled.match(entry.name):
-                                g_size, g_count = self._get_path_size_and_count(entry.path, parallel=parallel_size_scan)
+                                # 规则声明的幽灵残留按名称模式判定为纯垃圾，不接入近期写入守卫
+                                g_size, g_count, _ = self._get_path_stats(entry.path, parallel=parallel_size_scan)
                                 g_risk_lvl, g_safe, g_reason = assess_risk_level(
                                     target_path=entry.path,
                                     software_status=preliminary_status,

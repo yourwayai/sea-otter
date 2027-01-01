@@ -14,6 +14,7 @@ from sea_otter.scanner import RuleScanner, TargetMatch
 from sea_otter.service import (
     VALID_CLEAN_MODES,
     VALID_SCAN_MODES,
+    find_unknown_tool_ids,
     run_reports_for_mode,
     select_clean_candidates,
 )
@@ -206,6 +207,7 @@ class SeaOtterMCPService:
             raise ValueError(f"Unsupported scan mode: {mode}. Expected one of {VALID_SCAN_MODES}")
 
         scanner = self.scanner_factory()
+        self._reject_unknown_tools(scanner, tools)
         reports = run_reports_for_mode(scanner, tools=tools, mode=mode)
         visible = [r for r in reports if r.has_residuals or include_clean]
 
@@ -276,6 +278,7 @@ class SeaOtterMCPService:
             categories_filter = [c.strip() for c in str(category).split(",") if c.strip()]
 
         scanner = self.scanner_factory()
+        self._reject_unknown_tools(scanner, tools)
         scan_mode = "all" if mode == "default" else mode
         reports = run_reports_for_mode(scanner, tools=tools, mode=scan_mode)
 
@@ -364,6 +367,23 @@ class SeaOtterMCPService:
                 for res in results
             ],
         }
+
+    @staticmethod
+    def _reject_unknown_tools(scanner: RuleScanner, tools: Any) -> None:
+        """
+        调用方显式传入的工具 ID 必须全部可识别。拼错的 ID 若被静默忽略，Agent 会得到
+        “没有可清理目标”的成功响应并误以为磁盘已经干净，因此这里必须以错误形式返回。
+        """
+        if tools is None:
+            return
+        if not isinstance(tools, list) or not all(isinstance(t, str) for t in tools):
+            raise ValueError("Invalid 'tools': expected an array of tool ID strings.")
+        unknown = find_unknown_tool_ids(scanner, tools)
+        if unknown:
+            raise ValueError(
+                f"Unknown tool IDs: {', '.join(unknown)}. "
+                f"Use IDs from `sea-otter rules list` (rules rejected by schema validation are not loaded)."
+            )
 
     def handle_rollback(self, arguments: Dict[str, Any]) -> Dict[str, Any]:
         action = str(arguments.get("action") or "list")

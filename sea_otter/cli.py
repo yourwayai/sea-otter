@@ -9,14 +9,15 @@ import argparse
 from typing import List
 
 from sea_otter import __version__
+from sea_otter.cleaner import SafeCleaner, QuarantineManager
 from sea_otter.scanner import RuleScanner, TargetMatch
 from sea_otter.service import (
+    find_unknown_tool_ids,
     resolve_clean_mode,
     resolve_scan_mode,
     run_reports_for_mode,
     select_clean_candidates,
 )
-from sea_otter.cleaner import SafeCleaner, QuarantineManager
 from sea_otter.validator import validate_rule_schema_v12
 from sea_otter.ui import (
     c, Color, format_size, print_banner, get_status_badge, get_risk_badge,
@@ -24,12 +25,43 @@ from sea_otter.ui import (
     get_association_badge, get_secret_badge, CATEGORY_NAMES
 )
 
+EXIT_FAILURE = 1        # 有条目处理失败
+EXIT_USAGE = 2          # 参数/工具 ID 无法识别 (与 argparse 的用法错误保持一致)
+EXIT_INTERRUPTED = 130  # Ctrl-C
+
+def _confirm(prompt: str) -> str:
+    """
+    读取一次 y/N 确认，返回 "yes" / "no" / "eof" / "interrupt"。
+    stdin 被关闭 (管道/CI 中忘记传 -y) 或用户按下 Ctrl-C 时视为未确认，而不是抛出 EOFError 回溯。
+    """
+    try:
+        answer = input(prompt).strip().lower()
+    except EOFError:
+        print()
+        return "eof"
+    except KeyboardInterrupt:
+        print()
+        return "interrupt"
+    return "yes" if answer in ("y", "yes") else "no"
+
+def _reject_unknown_tools(scanner: RuleScanner, tools) -> None:
+    """用户显式指定的工具 ID 必须全部可识别，否则以用法错误退出而不是静默什么都不做"""
+    unknown = find_unknown_tool_ids(scanner, tools)
+    if unknown:
+        print(
+            f"错误: 未知的工具 ID: {', '.join(unknown)} (可用 ID 见 `sea-otter rules list`；"
+            f"未通过校验被拒绝加载的规则也不会出现在其中)",
+            file=sys.stderr,
+        )
+        sys.exit(EXIT_USAGE)
+
 def cmd_scan(args, scanner: RuleScanner):
     """执行扫描体检命令"""
     if not args.json:
         print_banner()
 
     tools_filter = args.tools if args.tools else None
+    _reject_unknown_tools(scanner, tools_filter)
     only_models = getattr(args, "models", False)
     only_slim = getattr(args, "slim", False)
     only_ghosts = getattr(args, "ghosts", False)
@@ -205,6 +237,7 @@ def cmd_clean(args, scanner: RuleScanner):
     print_banner()
 
     tools_filter = args.tools if args.tools else None
+    _reject_unknown_tools(scanner, tools_filter)
     only_models = getattr(args, "models", False)
     slim_mode = getattr(args, "slim", False)
     only_ghosts = getattr(args, "ghosts", False)
@@ -305,15 +338,21 @@ def cmd_clean(args, scanner: RuleScanner):
         print(c("🛡️ [Dry-run 只读模式] 模拟运行，未对文件系统做任何改动。", Color.BOLD, Color.CYAN))
         return
 
-    # 交互确认
+    # 交互确认：非交互环境 (stdin 关闭) 必须显式传 -y，绝不把 EOF 当成同意
     if not args.yes:
         print()
         if secret_candidates:
             prompt_msg = f"确认已备份重要凭据，并将上述 {len(candidates)} 项（含 {len(secret_candidates)} 处敏感凭据）安全归档/抹除吗？[y/N]: "
         else:
             prompt_msg = f"确认将上述 {len(candidates)} 项移入系统废纸篓吗？[y/N]: "
-        confirm = input(prompt_msg).strip().lower()
-        if confirm not in ["y", "yes"]:
+        answer = _confirm(prompt_msg)
+        if answer == "eof":
+            print(c("🚫 未获得确认，已取消清理操作 (非交互环境请显式传 -y)。", Color.YELLOW))
+            sys.exit(EXIT_FAILURE)
+        if answer == "interrupt":
+            print(c("🚫 已取消清理操作。", Color.YELLOW))
+            sys.exit(EXIT_INTERRUPTED)
+        if answer == "no":
             print(c("🚫 已取消清理操作。", Color.YELLOW))
             return
 
@@ -321,13 +360,23 @@ def cmd_clean(args, scanner: RuleScanner):
     print()
     print(c("🚀 开始安全清理 (移入系统废纸篓)...", Color.BOLD))
     
-    results = cleaner.clean_targets(
-        candidates,
-        dry_run=False,
-        force_secret=args.include_secrets
-    )
+    # 清单采用写前日志：中途被打断时已归档条目仍在隔离会话中，可随时 rollback
+    try:
+        results = cleaner.clean_targets(
+            candidates,
+            dry_run=False,
+            force_secret=args.include_secrets
+        )
+    except KeyboardInterrupt:
+        print()
+        print(c("🛑 清理被中断。", Color.BOLD, Color.YELLOW))
+        if cleaner.last_session_id:
+            print(f"   已归档的条目保存在隔离会话 {c(cleaner.last_session_id, Color.CYAN)}，"
+                  f"执行 {c(f'sea-otter rollback {cleaner.last_session_id}', Color.CYAN)} 可全部恢复。")
+        sys.exit(EXIT_INTERRUPTED)
 
     success_count = sum(1 for res in results if res.success)
+    failed_count = len(results) - success_count
     freed_size = sum(res.size_freed for res in results)
 
     for res in results:
@@ -347,6 +396,10 @@ def cmd_clean(args, scanner: RuleScanner):
         print(f"{c('💡 提示:', Color.DIM)} 如需一键无损恢复，请执行 {c(f'sea-otter rollback {cleaner.last_session_id}', Color.CYAN)}（回滚前请勿清空废纸篓）。")
     else:
         print(f"{c('💡 提示:', Color.DIM)} 所有文件已移入系统废纸篓，清空废纸篓后释放磁盘空间，可在废纸篓中随时“放回原处”。")
+    # 有条目未能归档时必须以非零退出码告诉调用方，不能打印 ✖ 之后仍返回成功
+    if failed_count > 0:
+        print(f"{c(f'⚠️ {failed_count} 项未能归档，请检查上方标记 ✖ 的条目。', Color.BOLD, Color.RED)}")
+        sys.exit(EXIT_FAILURE)
 
 
 def cmd_rollback(args):
@@ -377,12 +430,21 @@ def cmd_rollback(args):
                 status_str = c("[已全部回滚]", Color.DIM)
             elif status == "partial":
                 status_str = c("[部分已回滚]", Color.YELLOW)
+            elif s.get("missing_manifest"):
+                status_str = c("[中断·缺少清单，需人工核对]", Color.BOLD, Color.RED)
+            elif status == "interrupted":
+                status_str = c("[中断·部分已归档，可回滚]", Color.BOLD, Color.YELLOW)
             else:
                 status_str = c("[可无损恢复]", Color.BRIGHT_GREEN)
             print(f"  • {c(sid, Color.BOLD, Color.CYAN)} {status_str} · {created_at} · {len(items)} 项 ({format_size(total_bytes)})")
             apps = sorted({it.get("app_name", "Unknown") for it in items})
             print(f"    {c('涉及工具:', Color.DIM)} {', '.join(apps[:5])}{' ...' if len(apps) > 5 else ''}")
             print(f"    {c('隔离路径:', Color.DIM)} {s.get('quarantine_dir', '')}")
+            if s.get("missing_manifest"):
+                names = [it.get("name", "") for it in items]
+                print(f"    {c('⚠️ 该会话没有 manifest.json (由旧版本被打断的清理留下)，原始路径已不可知，无法自动回滚；请手动把以下条目移回原位:', Color.RED)}")
+                for n in names[:10]:
+                    print(f"        - {n}")
         print(f"\n{c('💡 提示:', Color.DIM)} 执行 {c('sea-otter rollback <session_id>', Color.CYAN)}（或省略 ID 回滚最近一次）即可无损恢复。")
         return
 
@@ -421,9 +483,26 @@ def cmd_rollback(args):
             print(c("✨ 该会话中的所有条目均已恢复完毕，无需重复回滚。", Color.GREEN))
         return
 
-    if not dry_run and not yes and not use_json:
-        confirm = input(f"确认将上述 {len(pending_items)} 项恢复至原路径吗？[y/N]: ").strip().lower()
-        if confirm not in ["y", "yes"]:
+    # 真实回滚 (尤其 --force 覆盖) 必须经过确认：交互模式下询问 y/N，机器可读模式 (--json)
+    # 则要求显式 -y。--json 只负责输出格式，绝不能顺带绕过确认门禁。
+    if not dry_run and not yes:
+        if use_json:
+            print(json.dumps({
+                "success": False,
+                "needs_confirmation": True,
+                "session_id": session.get("session_id"),
+                "pending_count": len(pending_items),
+                "error": "非 dry-run 回滚需要显式确认：请加 -y，或先以 --dry-run 预览。",
+            }, ensure_ascii=False))
+            sys.exit(EXIT_FAILURE)
+        answer = _confirm(f"确认将上述 {len(pending_items)} 项恢复至原路径吗？[y/N]: ")
+        if answer == "eof":
+            print(c("🚫 未获得确认，已取消回滚操作 (非交互环境请显式传 -y)。", Color.YELLOW))
+            sys.exit(EXIT_FAILURE)
+        if answer == "interrupt":
+            print(c("🚫 已取消回滚操作。", Color.YELLOW))
+            sys.exit(EXIT_INTERRUPTED)
+        if answer == "no":
             print(c("🚫 已取消回滚操作。", Color.YELLOW))
             return
 
@@ -477,7 +556,8 @@ def cmd_rollback(args):
 def cmd_rules(args, scanner: RuleScanner):
     """规则管理命令"""
     print_banner()
-    rules = scanner.load_rules()
+    # list / validate 都要如实看到原始规则：校验失败的规则在这里报出来，而不是被静默过滤
+    rules = scanner.load_rules(strict=False)
 
     if args.rule_action == "list":
         print(c(f"📋 当前规则库共收录 {len(rules)} 款 AI 编程与开发者工具规则:\n", Color.BOLD))
@@ -702,19 +782,24 @@ def main():
 
     scanner = RuleScanner()
 
-    if args.command == "scan":
-        cmd_scan(args, scanner)
-    elif args.command == "clean":
-        cmd_clean(args, scanner)
-    elif args.command == "rollback":
-        cmd_rollback(args)
-    elif args.command == "rules":
-        cmd_rules(args, scanner)
-    elif args.command == "about":
-        cmd_about()
-    else:
-        # 当直接输入 `sea-otter` 时，进入带吉祥物形象和功能目录的交互界面
-        cmd_interactive_dashboard(scanner)
+    try:
+        if args.command == "scan":
+            cmd_scan(args, scanner)
+        elif args.command == "clean":
+            cmd_clean(args, scanner)
+        elif args.command == "rollback":
+            cmd_rollback(args)
+        elif args.command == "rules":
+            cmd_rules(args, scanner)
+        elif args.command == "about":
+            cmd_about()
+        else:
+            # 当直接输入 `sea-otter` 时，进入带吉祥物形象和功能目录的交互界面
+            cmd_interactive_dashboard(scanner)
+    except KeyboardInterrupt:
+        # Ctrl-C 不应向用户抛出一整页回溯；已归档条目的恢复提示由 cmd_clean 自行打印
+        print("\n👋 已取消。")
+        sys.exit(EXIT_INTERRUPTED)
 
 if __name__ == "__main__":
     main()

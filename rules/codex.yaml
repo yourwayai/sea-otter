@@ -4,9 +4,22 @@ category: cli-agent
 vendor: OpenAI
 homepage: https://openai.com
 detection:
+  # Codex 既是独立 CLI，也内嵌于 ChatGPT 桌面端 (Bundle ID com.openai.codex)：
+  # 只要桌面端在，~/.codex 就仍被它读写，不能按“已卸载”处理
+  app_bundle_id:
+    - com.openai.codex
+    - com.openai.chat
+  app_paths:
+    - /Applications/ChatGPT.app
   cli_binaries:
     - ~/.local/bin/codex
     - /usr/local/bin/codex
+    - /Applications/ChatGPT.app/Contents/Resources/codex-cli
+
+protection:
+  process_names:
+    - codex
+    - ChatGPT
 
 targets:
   credentials:
