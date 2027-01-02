@@ -205,7 +205,8 @@ jobs:
 
   raycast-extension:
     name: Raycast Extension (Typecheck, Lint & Build)
-    runs-on: macos-15
+    # 固定 Intel 标签：arm64 的 macos-15 容量紧张（排队常超 10 分钟），JS 构建在 Intel 上同样可用。
+    runs-on: macos-15-intel
 
     defaults:
       run:
