@@ -1,0 +1,75 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "sea-otter",
+  "title": "Sea-Otter",
+  "description": "Scan, inspect and safely clean leftover files from AI coding tools, IDEs and CLI agents, with one-click rollback.",
+  "icon": "icon.png",
+  "author": "yourwayai",
+  "license": "MIT",
+  "categories": [
+    "Developer Tools",
+    "System"
+  ],
+  "commands": [
+    {
+      "name": "scan",
+      "title": "Scan AI Tools",
+      "subtitle": "Sea-Otter",
+      "description": "Scan AI coding tools and agents for leftover caches, orphaned data, local models and secrets",
+      "mode": "view",
+      "keywords": [
+        "clean",
+        "cleanup",
+        "disk",
+        "cache",
+        "ai",
+        "llm",
+        "devsweep"
+      ]
+    },
+    {
+      "name": "restore",
+      "title": "Restore Cleanup Sessions",
+      "subtitle": "Sea-Otter",
+      "description": "List quarantined cleanup sessions and restore them losslessly",
+      "mode": "view",
+      "keywords": [
+        "rollback",
+        "restore",
+        "trash",
+        "undo",
+        "quarantine"
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "binaryPath",
+      "title": "sea-otter Binary Path",
+      "description": "Optional absolute path to the sea-otter executable. Leave empty to auto-detect (Homebrew, pipx, ~/.local/bin or PATH).",
+      "type": "textfield",
+      "required": false,
+      "default": ""
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.3.4",
+    "eslint": "^10.17.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint",
+    "typecheck": "tsc --noEmit"
+  }
+}

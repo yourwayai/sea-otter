@@ -1,7 +1,7 @@
 # Sea-Otter (DevSweep) 演进路线与待办清单 (Optimization Backlog)
 
 > **版本定位**：基于 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md) (v1.2 Milestone Release) 实战指南提炼，记录项目后续的迭代规划与具体待办项。  
-> **更新状态（2027-01-02）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；**v1.0.0 与 v1.0.1 均已发布**（v1.0.1 包含两轮体检修复、21 项健康检查修复与 37 个新增回归测试，测试总数 117 项全绿）。分发闭环已打通：**PyPI**（包名 `sea-otter-cli`）通过 Trusted Publishing 发布 v1.0.1，**`yourwayai/homebrew-tap`** 已创建并完成 `brew install` / `brew test` 实测。后续重点转为长期生态功能规划（Raycast 插件、`launchd` 守护进程等）。
+> **更新状态（2027-01-02）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；**v1.0.0 与 v1.0.1 均已发布**（v1.0.1 包含两轮体检修复、21 项健康检查修复与 37 个新增回归测试，测试总数 117 项全绿）。分发闭环已打通：**PyPI**（包名 `sea-otter-cli`）通过 Trusted Publishing 发布 v1.0.1，**`yourwayai/homebrew-tap`** 已创建并完成 `brew install` / `brew test` 实测，并已接入 macOS CI 自动验收。生态扩展方面，**Raycast 插件**已落地于主仓 `raycast/` 目录（Scan AI Tools + Restore Cleanup Sessions 两个命令，接入主仓 CI）。后续重点为 Raycast Store 上架、`launchd` 守护进程与 `v1.0.2` 小修。
 
 ---
 
@@ -210,7 +210,13 @@
 
 ## 💡 后续路线
 
-工程规划任务与分发闭环（GitHub Release、PyPI、Homebrew Tap）均已完成。后续可启动生态功能：
+工程规划任务与分发闭环（GitHub Release、PyPI、Homebrew Tap + Tap CI）均已完成，Raycast 插件已落地。
 
-1. 评估并排期 Raycast 插件与 macOS `launchd` 健康巡检守护进程（详见 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md)）；
-2. 可选：为 `yourwayai/homebrew-tap` 增加 macOS CI，在干净环境中自动验证 `brew install` + `brew test`。
+1. [x] **Homebrew Tap CI**：`yourwayai/homebrew-tap` 已加入 `.github/workflows/ci.yml`（`macos-15` arm64），每次推送自动执行 `brew trust` → `brew style Formula/sea-otter.rb` → `brew audit --strict` → `brew install` → `brew test -v` → 二进制冒烟检查，实测全绿（`25/25 条规则完全合规`）。
+2. [x] **Raycast 插件（代码落地）**：位于主仓 `raycast/`，复用 `sea-otter scan --json` / `clean` / `rollback --json`：
+   * `Scan AI Tools`：按状态分组展示残留占用，支持全部 / 本地模型 / 安全减负 / 幽灵文件 / 停用通道 / 孤儿关联 / 敏感凭据七种扫描模式；支持清理、`--dry-run` 预览、目标详情（风险等级、徽标、安全原因、凭据线索）；
+   * `Restore Cleanup Sessions`：列出隔离会话，一键无损回滚 / 预览回滚 / 查看条目 / 定位隔离目录；
+   * 主仓 CI 新增 `raycast-extension` 任务（`tsc --noEmit` + `eslint` + `ray build`）；
+   * 待办：截取 `metadata/` 截图并提交 `raycast/extensions` PR 上架 Raycast Store。
+3. [ ] macOS `launchd` 健康巡检守护进程（后台周期扫描 + 阈值提醒）。
+4. [ ] 可选：`v1.0.2` 小修（`rules validate` 在 `0/0` 条规则时返回非 `0`、`extract_process_identifiers` 支持带空格可执行名、继续扩充规则库）。
