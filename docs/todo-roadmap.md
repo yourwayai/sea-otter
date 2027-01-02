@@ -1,7 +1,7 @@
 # Sea-Otter (DevSweep) 演进路线与待办清单 (Optimization Backlog)
 
 > **版本定位**：基于 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md) (v1.2 Milestone Release) 实战指南提炼，记录项目后续的迭代规划与具体待办项。  
-> **更新状态（2026-12-23）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；首个正式版本 **v1.0.0 已发布**，GitHub Release、构建产物与 Homebrew Formula 校验值已就绪。v1.0.0 之后又完成了两轮项目体检修复（工程加固 + 可维护性重构，详见下方「v1.0.0 后工程维护」）。后续重点转为 PyPI 发布配置、Homebrew Tap 分发，以及长期生态功能规划。
+> **更新状态（2027-01-02）**：P0/P1/P2 共 **12 项工程规划任务全部完成**；**v1.0.0 与 v1.0.1 均已发布**（v1.0.1 包含两轮体检修复、21 项健康检查修复与 37 个新增回归测试，测试总数 117 项全绿）。分发闭环已打通：**PyPI**（包名 `sea-otter-cli`）通过 Trusted Publishing 发布 v1.0.1，**`yourwayai/homebrew-tap`** 已创建并完成 `brew install` / `brew test` 实测。后续重点转为长期生态功能规划（Raycast 插件、`launchd` 守护进程等）。
 
 ---
 
@@ -28,9 +28,10 @@
 ### 发布与分发状态
 
 - [x] **GitHub Release v1.0.0**：已推送附注 Tag，Release 工作流通过规则同步、单元测试、sdist/wheel 构建和 `twine check`，发布页面包含 wheel 与 sdist。
-- [x] **Homebrew Formula 校验值**：`packaging/homebrew/sea-otter.rb` 已填入 v1.0.0 源码归档 SHA-256，并推送至 `main`。
-- [ ] **PyPI 发布**：为 GitHub Actions 配置 `PYPI_API_TOKEN` Secret 后，通过受信任的发布流程发布包。
-- [ ] **Homebrew Tap**：创建 `yourwayai/homebrew-tap`，将 Formula 放入 `Formula/sea-otter.rb`，然后验证 `brew install yourwayai/tap/sea-otter`。
+- [x] **GitHub Release v1.0.1**：已发布并挂载 sdist/wheel 产物；发布工作流已拆分为 macOS 构建 + Linux OIDC 发布两个 job。
+- [x] **Homebrew Formula 校验值**：`packaging/homebrew/sea-otter.rb` 已更新为 v1.0.1 的 PyPI sdist 规范 URL 与 SHA-256（`e057ea80…c41d`），并与 `yourwayai/homebrew-tap` 的 `Formula/sea-otter.rb` 保持逐字节同步。
+- [x] **PyPI 发布**：已通过 GitHub Actions Trusted Publishing（OIDC，`environment: pypi`）完成发布，PyPI 包名为 `sea-otter-cli`（已发布 `v1.0.1`，安装命令 `pip install sea-otter-cli`）。
+- [x] **Homebrew Tap**：`yourwayai/homebrew-tap` 已创建（`Formula/sea-otter.rb` + README），并实测 `brew install yourwayai/tap/sea-otter`、`brew test -v` 以及 `sea-otter` / `sea-otter-mcp` 双入口通过；中英文 README 已于 `234012d` 补充 Homebrew 安装方式与 Homebrew 7 `brew trust` 说明。
 
 ### v1.0.0 后工程维护 (2026-12)
 
@@ -209,8 +210,7 @@
 
 ## 💡 后续路线
 
-工程规划任务已完成。接下来可按依赖顺序推进分发闭环，再启动生态功能：
+工程规划任务与分发闭环（GitHub Release、PyPI、Homebrew Tap）均已完成。后续可启动生态功能：
 
-1. 配置 PyPI 发布凭据并完成首次 PyPI 发布；
-2. 创建 Homebrew Tap 并验证 Formula 安装；
-3. 评估并排期 Raycast 插件与 macOS `launchd` 健康巡检守护进程（详见 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md)）。
+1. 评估并排期 Raycast 插件与 macOS `launchd` 健康巡检守护进程（详见 [architecture-and-lessons-learned.md](architecture-and-lessons-learned.md)）；
+2. 可选：为 `yourwayai/homebrew-tap` 增加 macOS CI，在干净环境中自动验证 `brew install` + `brew test`。

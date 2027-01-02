@@ -1,11 +1,3 @@
-# Homebrew Formula for Sea-Otter
-# Canonical copy lives in the tap repo: yourwayai/homebrew-tap/Formula/sea-otter.rb
-# Install: brew install yourwayai/tap/sea-otter
-# To cut a new release:
-#   1. Fetch the PyPI sdist URL + sha256 for the new version:
-#      curl -fsSL https://pypi.org/pypi/sea-otter-cli/<version>/json
-#   2. Update `url` / `sha256` below (keep the hashed files.pythonhosted.org URL),
-#      and refresh the PyYAML resource if the dependency pin changes.
 class SeaOtter < Formula
   include Language::Python::Virtualenv
 
@@ -27,11 +19,17 @@ class SeaOtter < Formula
   end
 
   test do
-    assert_match "Rule Schema v1.2", shell_output("#{bin}/sea-otter rules validate")
+    output = shell_output("#{bin}/sea-otter rules validate")
+    assert_match "Rule Schema v1.2", output
+    match = output.match(%r{(\d+)/(\d+)\s+条规则完全合规})
+    assert match, "Missing validation summary in output: #{output}"
+    assert_operator match[2].to_i, :>, 0
+    assert_equal match[2], match[1]
+
     assert_path_exists bin/"sea-otter-mcp"
 
     init = '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}'
-    output = pipe_output(bin/"sea-otter-mcp", "#{init}\n", 0)
-    assert_match '"name": "sea-otter-mcp"', output
+    mcp_output = pipe_output(bin/"sea-otter-mcp", "#{init}\n", 0)
+    assert_match '"name": "sea-otter-mcp"', mcp_output
   end
 end
