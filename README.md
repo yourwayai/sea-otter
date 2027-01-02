@@ -13,6 +13,7 @@
   <a href="https://sea-otter.dev.tc/"><img src="https://img.shields.io/badge/website-sea--otter.dev.tc-0071e3.svg" alt="Official Website"></a>
   <a href="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml"><img src="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml/badge.svg" alt="Sea-Otter CI"></a>
   <a href="https://github.com/yourwayai/sea-otter/releases"><img src="https://img.shields.io/badge/version-1.0.1-blue.svg" alt="Version"></a>
+  <a href="https://pypi.org/p/sea-otter-cli"><img src="https://img.shields.io/pypi/v/sea-otter-cli.svg" alt="PyPI Version"></a>
   <a href="https://github.com/yourwayai/sea-otter"><img src="https://img.shields.io/badge/schema-v1.2-purple.svg" alt="Rule Schema v1.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License"></a>
   <a href="README_EN.md"><img src="https://img.shields.io/badge/docs-English-blue.svg" alt="English Documentation"></a>
@@ -162,9 +163,25 @@ sea-otter/
 
 ## 📦 安装与配置 (Installation)
 
-### 方式 1: 直接从 GitHub 一键安装 (推荐)
+### 方式 1: 从 PyPI 安装 (推荐)
 
 无需下载源码，直接使用 `pip` 或 `pipx` 即可安装到系统中：
+
+```bash
+# 使用 pip 安装到当前用户空间
+pip install sea-otter-cli
+
+# 或者使用 pipx 进行独立环境隔离安装
+pipx install sea-otter-cli
+```
+
+> **提示**：安装完成后，请确保 `~/.local/bin` 或 `~/Library/Python/3.x/bin` 已在您的系统 `PATH` 中。
+
+---
+
+### 方式 2: 直接从 GitHub 一键安装
+
+如果不便使用 PyPI（如内网限制或需要未发版的最新改动），也可以直接从 GitHub 仓库安装：
 
 ```bash
 # 使用 pip 安装到当前用户空间
@@ -178,7 +195,7 @@ pipx install git+https://github.com/yourwayai/sea-otter.git
 
 ---
 
-### 方式 2: 源码克隆与本地安装 (开发者模式)
+### 方式 3: 源码克隆与本地安装 (开发者模式)
 
 如果您希望本地调试或为 Sea-Otter 贡献规则：
 
@@ -196,7 +213,7 @@ ln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter
 
 ---
 
-### 方式 3: 免安装直接运行 (Zero Install)
+### 方式 4: 免安装直接运行 (Zero Install)
 
 克隆项目后直接执行根目录的脚本即可：
 

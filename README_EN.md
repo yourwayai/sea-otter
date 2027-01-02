@@ -13,6 +13,7 @@
   <a href="https://sea-otter.dev.tc/en.html"><img src="https://img.shields.io/badge/website-sea--otter.dev.tc-0071e3.svg" alt="Official Website"></a>
   <a href="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml"><img src="https://github.com/yourwayai/sea-otter/actions/workflows/ci.yml/badge.svg" alt="Sea-Otter CI"></a>
   <a href="https://github.com/yourwayai/sea-otter/releases"><img src="https://img.shields.io/badge/version-1.0.1-blue.svg" alt="Version"></a>
+  <a href="https://pypi.org/p/sea-otter-cli"><img src="https://img.shields.io/pypi/v/sea-otter-cli.svg" alt="PyPI Version"></a>
   <a href="https://github.com/yourwayai/sea-otter"><img src="https://img.shields.io/badge/schema-v1.2-purple.svg" alt="Rule Schema v1.2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License"></a>
   <a href="https://github.com/yourwayai/sea-otter"><img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="Platform"></a>
@@ -158,7 +159,23 @@ sea-otter/
 
 ## 📦 Installation
 
-### Method 1: Install directly via GitHub (Recommended)
+### Method 1: Install from PyPI (Recommended)
+
+No source checkout needed — install the published package with `pip` or `pipx`:
+
+```bash
+# Install to the current user environment via pip
+pip install sea-otter-cli
+
+# Or install in an isolated environment via pipx
+pipx install sea-otter-cli
+```
+
+> **Note**: Please make sure `~/.local/bin` is included in your system `PATH`.
+
+---
+
+### Method 2: Install directly via GitHub
 
 ```bash
 # Install to current user environment via pip
@@ -172,7 +189,7 @@ pipx install git+https://github.com/yourwayai/sea-otter.git
 
 ---
 
-### Method 2: Clone and Install Locally (Developer Mode)
+### Method 3: Clone and Install Locally (Developer Mode)
 
 ```bash
 git clone https://github.com/yourwayai/sea-otter.git
@@ -183,7 +200,7 @@ ln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter
 
 ---
 
-### Method 3: Zero-Install Run
+### Method 4: Zero-Install Run
 
 Run directly from source without installing:
 
