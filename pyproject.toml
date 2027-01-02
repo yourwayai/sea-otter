@@ -3,7 +3,7 @@ requires = ["setuptools>=64.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "sea-otter"
+name = "sea-otter-cli"
 version = "1.0.1"
 description = "面向新一代 AI 编程工具与 Agent CLI 的精细化清理与体检工具 (DevSweep Engine)"
 readme = "README.md"
