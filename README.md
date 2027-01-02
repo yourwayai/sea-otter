@@ -179,7 +179,19 @@ pipx install sea-otter-cli
 
 ---
 
-### 方式 2: 直接从 GitHub 一键安装
+### 方式 2: 使用 Homebrew 安装 (macOS)
+
+如果你的 Mac 已安装 [Homebrew](https://brew.sh/)，可以通过官方 tap 一键安装：
+
+```bash
+brew install yourwayai/tap/sea-otter
+```
+
+> **提示**：Homebrew 7 及以上版本首次安装第三方 tap 的 Formula 时会要求确认信任；在非交互环境（如 CI 脚本）中请先执行 `brew trust --formula yourwayai/tap/sea-otter`。安装完成后会同时提供 `sea-otter` 与 `sea-otter-mcp` 两个命令，可运行 `brew test yourwayai/tap/sea-otter` 自检。
+
+---
+
+### 方式 3: 直接从 GitHub 一键安装
 
 如果不便使用 PyPI（如内网限制或需要未发版的最新改动），也可以直接从 GitHub 仓库安装：
 
@@ -195,7 +207,7 @@ pipx install git+https://github.com/yourwayai/sea-otter.git
 
 ---
 
-### 方式 3: 源码克隆与本地安装 (开发者模式)
+### 方式 4: 源码克隆与本地安装 (开发者模式)
 
 如果您希望本地调试或为 Sea-Otter 贡献规则：
 
@@ -213,7 +225,7 @@ ln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter
 
 ---
 
-### 方式 4: 免安装直接运行 (Zero Install)
+### 方式 5: 免安装直接运行 (Zero Install)
 
 克隆项目后直接执行根目录的脚本即可：
 

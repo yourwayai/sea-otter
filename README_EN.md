@@ -175,7 +175,19 @@ pipx install sea-otter-cli
 
 ---
 
-### Method 2: Install directly via GitHub
+### Method 2: Install with Homebrew (macOS)
+
+If [Homebrew](https://brew.sh/) is available on your Mac, install it from the official tap:
+
+```bash
+brew install yourwayai/tap/sea-otter
+```
+
+> **Note**: Homebrew 7 and later asks you to confirm trusting a third-party tap formula on first install. In non-interactive environments (e.g. CI scripts), run `brew trust --formula yourwayai/tap/sea-otter` first. The formula installs both `sea-otter` and `sea-otter-mcp`; run `brew test yourwayai/tap/sea-otter` to self-check the installation.
+
+---
+
+### Method 3: Install directly via GitHub
 
 ```bash
 # Install to current user environment via pip
@@ -189,7 +201,7 @@ pipx install git+https://github.com/yourwayai/sea-otter.git
 
 ---
 
-### Method 3: Clone and Install Locally (Developer Mode)
+### Method 4: Clone and Install Locally (Developer Mode)
 
 ```bash
 git clone https://github.com/yourwayai/sea-otter.git
@@ -200,7 +212,7 @@ ln -sf $(python3 -m site --user-base)/bin/sea-otter ~/.local/bin/sea-otter
 
 ---
 
-### Method 4: Zero-Install Run
+### Method 5: Zero-Install Run
 
 Run directly from source without installing:
 
